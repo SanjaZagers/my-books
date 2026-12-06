@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>My Books</title>
+  <meta name="theme-color" content="#f6f1e7">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>My Books</h1>
+    <button id="menu-btn" class="icon-btn" aria-label="Backup">⋯</button>
+  </header>
+
+  <!-- My books -->
+  <main id="shelf-view">
+    <nav class="chips" id="shelf-tabs">
+      <button data-shelf="reading" class="active">Reading</button>
+      <button data-shelf="want">Want to read</button>
+      <button data-shelf="read">Read</button>
+    </nav>
+    <p id="shelf-note" class="note"></p>
+    <ul id="shelf-list" class="grid"></ul>
+  </main>
+
+  <!-- Add a book -->
+  <main id="add-view" hidden>
+    <form id="search-form">
+      <input id="search-input" type="search" placeholder="Title or author" autocomplete="off">
+      <button type="submit">Search</button>
+    </form>
+    <p id="search-note" class="note"></p>
+    <ul id="search-list" class="list"></ul>
+    <p class="note"><button id="manual-btn" class="link">Can't find it? Add it by hand</button></p>
+  </main>
+
+  <nav id="tabbar">
+    <button data-view="shelf" class="active">📚<span>My books</span></button>
+    <button data-view="add">＋<span>Add a book</span></button>
+  </nav>
+
+  <!-- Book details sheet -->
+  <dialog id="book-sheet">
+    <form method="dialog" class="sheet">
+      <div class="sheet-head">
+        <img id="d-cover" alt="">
+        <div>
+          <h2 id="d-title"></h2>
+          <p id="d-author"></p>
+        </div>
+      </div>
+      <div class="chips" id="d-shelves">
+        <button type="button" data-shelf="want">Want to read</button>
+        <button type="button" data-shelf="reading">Reading</button>
+        <button type="button" data-shelf="read">Read</button>
+      </div>
+      <div class="stars" id="d-stars"></div>
+      <textarea id="d-review" rows="4" placeholder="Your thoughts (optional)"></textarea>
+      <div class="sheet-actions">
+        <button type="button" id="d-remove" class="danger">Remove</button>
+        <button value="close" class="primary">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add by hand -->
+  <dialog id="manual-sheet">
+    <form method="dialog" class="sheet" id="manual-form">
+      <h2>Add a book by hand</h2>
+      <input id="m-title" placeholder="Title" required>
+      <input id="m-author" placeholder="Author">
+      <div class="sheet-actions">
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button value="add" class="primary">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Backup -->
+  <dialog id="menu-sheet">
+    <form method="dialog" class="sheet">
+      <h2>Backup</h2>
+      <p class="note">Your books are saved on this phone only. Download a backup now and then, so you never lose them.</p>
+      <button type="button" id="export-btn">Download backup</button>
+      <label class="file-btn">Restore from backup<input type="file" id="import-input" accept=".json,application/json" hidden></label>
+      <div class="sheet-actions"><button value="close" class="primary">Close</button></div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
