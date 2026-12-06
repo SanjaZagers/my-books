@@ -81,6 +81,7 @@ function dateLine(b) {
 function bookInfoHtml(b) {
   return `<div class="info"><b>${escapeHtml(b.title)}</b>
     <span class="by">${b.author ? 'by ' + escapeHtml(b.author) : ''}${b.year ? ' · ' + b.year : ''}</span>
+    ${b.seriesName ? `<span class="by" style="display:block">${escapeHtml(b.seriesName)}${b.seriesNo ? ' #' + escapeHtml(b.seriesNo) : ''}</span>` : ''}
     ${dateLine(b)}
     <div class="icons">${b.shelf ? iconsHtml(b) : ''}</div>
     </div>`;
@@ -177,7 +178,7 @@ async function runSearch(q) {
     const signal = searchController.signal;
     // Ask Open Library and Apple Books at the same time, then mix the results
     const [ol, apple] = await Promise.allSettled([
-      fetch('https://openlibrary.org/search.json?limit=15&fields=key,title,author_name,cover_i,first_publish_year&q=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
+      fetch('https://openlibrary.org/search.json?limit=15&fields=key,title,author_name,cover_i,first_publish_year,series_key,series_name,series_position&q=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
       fetch('https://itunes.apple.com/search?media=ebook&country=us&limit=15&term=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
     ]);
     if (signal.aborted) return;
@@ -191,6 +192,7 @@ async function runSearch(q) {
         author: d.author_name.slice(0, 2).join(', '),
         year: d.first_publish_year || null,
         cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null,
+        ...seriesFrom(d),
       }));
     const fromApple = (apple.value?.results || [])
       .filter((r) => r.trackName && !/summary|study guide|workbook/i.test(r.trackName))
@@ -212,9 +214,14 @@ async function runSearch(q) {
 
 // Mix both lists (one from each, in turn) and drop the same book showing up twice.
 // If Open Library has no cover but Apple has the same book, use Apple's cover.
+// Same book? Compares the main title (no subtitle) and the author's last name
+function matchKey(r) {
+  return r.title.toLowerCase().replace(/^(the|a|an) /, '').split(/[:(\[]| - /)[0].replace(/[^a-z0-9]/g, '') + '|' +
+    ((r.author || '').toLowerCase().split(',')[0].trim().split(/[\s.]+/).pop() || '');
+}
+
 function mergeResults(a, b) {
-  const key = (r) => r.title.toLowerCase().replace(/^(the|a|an) /, '').split(/[:(\[]| - /)[0].replace(/[^a-z0-9]/g, '') + '|' +
-    (r.author.toLowerCase().split(',')[0].trim().split(/[\s.]+/).pop() || '');
+  const key = matchKey;
   const merged = new Map();
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     for (const r of [a[i], b[i]]) {
@@ -222,7 +229,10 @@ function mergeResults(a, b) {
       const k = key(r);
       const seen = merged.get(k);
       if (!seen) merged.set(k, r);
-      else if (!seen.cover && r.cover) seen.cover = r.cover;
+      else {
+        if (!seen.cover && r.cover) seen.cover = r.cover;
+        if (!seen.seriesKey && r.seriesKey) Object.assign(seen, { seriesKey: r.seriesKey, seriesName: r.seriesName, seriesNo: r.seriesNo });
+      }
     }
   }
   return [...merged.values()];
@@ -246,13 +256,13 @@ $('search-list').addEventListener('click', (e) => {
   addBook(results.find((r) => r.id === li.dataset.id));
 });
 
-function addBook(info) {
+function addBook(info, open = true) {
   books.push(withDefaults({ ...info, shelf: 'want', added: new Date().toISOString(), finished: null }));
   save();
   if (!info.cover) fillSavedCovers().then(() => openId === info.id && renderCover());
   renderShelf();
   renderResults();
-  openBook(info.id); // so you can pick the shelf straight away
+  if (open) openBook(info.id); // so you can pick the shelf straight away
 }
 
 // ---------- Adding by hand ----------
@@ -348,6 +358,112 @@ $('d-cover-file').addEventListener('change', (e) => {
   e.target.value = '';
 });
 
+// ---------- Series ----------
+// Open Library knows the series for many books. If it doesn't, you can type the series yourself.
+
+function seriesFrom(d) {
+  if (!d.series_key || !d.series_key.length) return {};
+  return { seriesKey: d.series_key[0], seriesName: d.series_name?.[0] || '', seriesNo: d.series_position?.[0] || '' };
+}
+
+// Look up the series of a saved book (once)
+async function findSeries(b) {
+  if (b.seriesKey || b.seriesChecked) return;
+  b.seriesChecked = true;
+  try {
+    const q = `${b.title} ${b.author || ''}`;
+    const data = await (await fetch('https://openlibrary.org/search.json?limit=5&fields=title,author_name,series_key,series_name,series_position&q=' + encodeURIComponent(q))).json();
+    const hit = data.docs.find((d) => d.series_key && matchKey({ title: d.title, author: (d.author_name || [])[0] }) === matchKey(b));
+    if (hit) Object.assign(b, seriesFrom(hit));
+  } catch {
+    b.seriesChecked = false; // try again next time
+  }
+  save();
+}
+
+const seriesCache = {};
+
+// All books in a series, in order: #1, #2, ... (bundles like "1-3" are left out)
+async function seriesBooks(key) {
+  if (!seriesCache[key]) {
+    const data = await (await fetch(`https://openlibrary.org/search.json?q=series_key:${key}&limit=50&fields=key,title,author_name,cover_i,first_publish_year,series_key,series_position`)).json();
+    const byNo = {};
+    for (const d of data.docs) {
+      const no = d.series_position?.[d.series_key.indexOf(key)];
+      if (!no || !/^\d+(\.\d+)?$/.test(no)) continue;
+      if (byNo[no] && byNo[no].cover) continue; // keep the one with a cover
+      byNo[no] = {
+        id: d.key, title: d.title, author: (d.author_name || []).slice(0, 2).join(', '),
+        year: d.first_publish_year || null,
+        cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null,
+        seriesKey: key, seriesNo: no,
+      };
+    }
+    seriesCache[key] = Object.values(byNo).sort((a, b) => a.seriesNo - b.seriesNo);
+  }
+  return seriesCache[key];
+}
+
+// Your copy of a series book, even if you added it from Apple Books
+function mineOf(r) {
+  return findBook(r.id) || books.find((b) => matchKey(b) === matchKey(r));
+}
+
+async function renderSeries() {
+  const b = findBook(openId);
+  const box = $('d-series');
+  box.innerHTML = '';
+  await findSeries(b);
+  if (openId !== b.id) return; // another book was opened meanwhile
+
+  let list = [];
+  if (b.seriesKey) {
+    box.innerHTML = '<p class="note">Loading series…</p>';
+    try { list = await seriesBooks(b.seriesKey); } catch {}
+    if (openId !== b.id) return;
+    list = list.map((r) => ({ ...r, seriesName: b.seriesName }));
+  } else if (b.seriesName) {
+    // A series you typed yourself: show your own books with that name
+    list = books.filter((x) => x.seriesName === b.seriesName).sort((x, y) => (x.seriesNo || 0) - (y.seriesNo || 0));
+  }
+
+  if (!b.seriesName) {
+    box.innerHTML = '<button type="button" class="link" id="series-set">Part of a series? Add it</button>';
+    return;
+  }
+  box.innerHTML = `
+    <span class="label">Series: <b>${escapeHtml(b.seriesName)}</b>${b.seriesNo ? ' #' + escapeHtml(b.seriesNo) : ''}
+      <button type="button" class="link" id="series-set">edit</button></span>
+    <div class="series-row">${list.map((r) => {
+      const mine = mineOf(r);
+      const status = mine ? (mine.id === b.id ? 'This book' : '✓ ' + SHELVES[mine.shelf]) : '+ Want to read';
+      return `<button type="button" class="series-book ${mine ? 'mine' : ''}" data-id="${escapeHtml(r.id)}">
+        ${coverHtml(r)}<small>#${escapeHtml(r.seriesNo || '?')}</small><span>${status}</span></button>`;
+    }).join('')}</div>`;
+  box.querySelectorAll('.series-book').forEach((btn) => btn.addEventListener('click', () => {
+    const r = list.find((x) => x.id === btn.dataset.id);
+    const mine = mineOf(r);
+    if (mine) { if (mine.id !== b.id) openBook(mine.id); return; }
+    addBook({ ...r, seriesName: b.seriesName }, false); // straight onto Want to read
+    renderSeries();
+  }));
+}
+
+// Type the series name and number yourself
+$('d-series').addEventListener('click', (e) => {
+  if (e.target.id !== 'series-set') return;
+  const b = findBook(openId);
+  const name = prompt('Series name', b.seriesName || '');
+  if (name === null) return;
+  const no = name.trim() ? prompt('Which book in the series? (number)', b.seriesNo || '') : '';
+  b.seriesName = name.trim();
+  b.seriesNo = (no || '').trim();
+  b.seriesKey = null; // your own series, not Open Library's
+  b.seriesChecked = true;
+  save();
+  renderSeries();
+});
+
 // ---------- Book details ----------
 
 let openId = null;
@@ -361,7 +477,9 @@ function openBook(id) {
   $('d-author').textContent = [b.author, b.year].filter(Boolean).join(' · ');
   $('d-review').value = b.review;
   renderDetails();
-  $('book-sheet').showModal();
+  renderSeries();
+  if (!$('book-sheet').open) $('book-sheet').showModal();
+  $('book-sheet').scrollTop = 0;
 }
 
 function renderDetails() {

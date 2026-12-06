@@ -154,3 +154,15 @@ label.link { color: var(--rose); text-decoration: underline; cursor: pointer; }
 .dates label > span, .dates label { font-size: .9rem; }
 .date-pick { display: flex; gap: 6px; flex: 1; justify-content: flex-end; }
 .date-pick select { padding: 7px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: .9rem; }
+
+/* Series */
+.series:empty { display: none; }
+.series .label b { color: var(--ink); font-weight: 500; }
+.series .label .link { font-size: .8rem; margin-left: 6px; }
+.series-row { display: flex; gap: 10px; overflow-x: auto; padding: 8px 2px 4px; }
+.series-book { flex: none; width: 76px; display: flex; flex-direction: column; align-items: center; gap: 3px; border: none; background: none; padding: 0; border-radius: 8px; }
+.series-book .cover { width: 64px; }
+.series-book small { font-weight: 700; color: var(--ink); font-size: .75rem; }
+.series-book span { font-size: .68rem; color: var(--rose); text-align: center; line-height: 1.2; }
+.series-book.mine span { color: var(--muted); }
+.series-book:not(.mine) .cover { opacity: .75; }
