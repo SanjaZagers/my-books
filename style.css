@@ -166,3 +166,8 @@ label.link { color: var(--rose); text-decoration: underline; cursor: pointer; }
 .series-book span { font-size: .68rem; color: var(--rose); text-align: center; line-height: 1.2; }
 .series-book.mine span { color: var(--muted); }
 .series-book:not(.mine) .cover { opacity: .75; }
+
+/* Author page */
+.author-link { font-size: inherit; color: var(--muted); text-decoration-color: var(--line); }
+#author-sheet { z-index: 2; }
+#author-list li { box-shadow: none; border: 1px solid var(--line); }

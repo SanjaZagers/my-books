@@ -464,6 +464,122 @@ $('d-series').addEventListener('click', (e) => {
   renderSeries();
 });
 
+// ---------- Author page ----------
+// Uses the author's page on Apple Books, which lists all their books (translations are left out).
+
+let authorBooks = [];
+
+$('d-author').addEventListener('click', (e) => {
+  const name = e.target.dataset.author;
+  if (name) openAuthor(name);
+});
+
+async function openAuthor(name) {
+  $('author-name').textContent = name;
+  $('author-note').textContent = 'Looking up their books…';
+  $('author-list').innerHTML = '';
+  authorBooks = [];
+  $('author-sheet').showModal();
+  try {
+    authorBooks = await booksByAuthor(name, findBook(openId));
+    $('author-note').textContent = authorBooks.length ? `${authorBooks.length} books. Tap Add to put one on Want to read.` : 'No books found for this author.';
+  } catch {
+    $('author-note').textContent = "Couldn't load their books. Are you online?";
+  }
+  renderAuthor();
+}
+
+// Other people can share an author's name, so this filters out books that are clearly not theirs
+async function booksByAuthor(name, fromBook) {
+  const norm = (x) => x.toLowerCase().replace(/[^a-z]/g, '');
+  const skip = /box ?set|bundle|collection|pack |books \d+-\d+|\/|contiene|summary|study guide/i;
+  const nonFiction = /religio|educat|health|self-improve|business|cook|professional|reference|science|history|biograph|tax|textbook/i;
+
+  // Apple Books: find the author's page(s) (some have more than one), then all their books
+  const fromApple = async () => {
+    const found = await (await fetch('https://itunes.apple.com/search?media=ebook&attribute=authorTerm&country=us&limit=25&term=' + encodeURIComponent(name))).json();
+    const ids = [...new Set(found.results.filter((r) => norm(r.artistName.split(/,|&/)[0]) === norm(name)).map((r) => r.artistId))].slice(0, 3);
+    if (!ids.length) return [];
+    const all = await (await fetch(`https://itunes.apple.com/lookup?id=${ids.join(',')}&entity=ebook&country=us&limit=200`)).json();
+    return all.results
+      .filter((r) => r.wrapperType !== 'artist' && r.trackName && isEnglish(r.description) && !skip.test(r.trackName))
+      .filter((r) => !(r.genres || []).some((g) => nonFiction.test(g)))
+      .map((r) => ({
+        id: 'apple-' + r.trackId,
+        title: r.trackName,
+        author: name,
+        year: r.releaseDate ? Number(r.releaseDate.slice(0, 4)) : null,
+        cover: r.artworkUrl100 ? r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/400x600bb.') : null,
+      }));
+  };
+
+  // Open Library: English books with a cover by this author (finds books Apple doesn't sell)
+  const fromOL = async () => {
+    const fields = 'key,title,author_name,author_key,cover_i,first_publish_year,language,subject,series_key,series_name,series_position';
+    // Use the exact author of the book you opened, if Open Library knows it
+    let query = 'author=' + encodeURIComponent(name);
+    try {
+      const own = await (await fetch(`https://openlibrary.org/search.json?limit=5&fields=author_name,author_key&q=${encodeURIComponent(fromBook.title + ' ' + name)}`)).json();
+      for (const d of own.docs) {
+        const i = (d.author_name || []).findIndex((a) => norm(a) === norm(name));
+        if (i >= 0 && d.author_key?.[i]) { query = 'q=author_key:' + d.author_key[i]; break; }
+      }
+    } catch {}
+    const data = await (await fetch(`https://openlibrary.org/search.json?limit=100&fields=${fields}&${query}`)).json();
+    return data.docs
+      .filter((d) => (d.author_name || []).some((a) => norm(a) === norm(name)))
+      .filter((d) => d.cover_i && (!d.language || d.language.includes('eng')) && !skip.test(d.title))
+      .filter((d) => !(d.subject || []).slice(0, 6).some((x) => nonFiction.test(x)))
+      .map((d) => ({
+        id: d.key,
+        title: d.title,
+        author: name,
+        year: d.first_publish_year || null,
+        cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null,
+        ...seriesFrom(d),
+      }));
+  };
+
+  const [a, o] = await Promise.allSettled([fromApple(), fromOL()]);
+  if (a.status === 'rejected' && o.status === 'rejected') throw a.reason;
+  const apple = a.value || [];
+  let ol = o.value || [];
+  // Books much older than their first book on Apple are usually someone else with the same name
+  const firstYear = Math.min(...apple.map((r) => r.year || 9999));
+  if (apple.length) ol = ol.filter((r) => !r.year || r.year >= firstYear - 4);
+  return mergeResults(apple, ol)
+    .sort((x, y) => (x.year || 9999) - (y.year || 9999));
+}
+
+// Rough check that a book's blurb is in English, so translations don't fill the list
+function isEnglish(html) {
+  const text = (html || '').replace(/<[^>]+>/g, ' ').slice(0, 500);
+  return (text.match(/\b(the|and|her|his|she|he|with|for|is|to|of|you|but)\b/gi) || []).length >= 6;
+}
+
+function renderAuthor() {
+  $('author-list').innerHTML = authorBooks.map((r) => {
+    const mine = mineOf(r);
+    return `<li data-id="${r.id}">${coverHtml(r)}${bookInfoHtml(r)}
+      ${mine ? `<span class="added">✓ ${SHELVES[mine.shelf]}</span>` : '<button type="button" class="primary">Add</button>'}</li>`;
+  }).join('');
+}
+
+$('author-list').addEventListener('click', (e) => {
+  const li = e.target.closest('li');
+  if (!li) return;
+  const r = authorBooks.find((x) => x.id === li.dataset.id);
+  const mine = mineOf(r);
+  if (mine) {
+    $('author-sheet').close();
+    return openBook(mine.id);
+  }
+  if (e.target.tagName === 'BUTTON') {
+    addBook(r, false); // straight onto Want to read
+    renderAuthor();
+  }
+});
+
 // ---------- Book details ----------
 
 let openId = null;
@@ -474,7 +590,12 @@ function openBook(id) {
   renderCover();
   $('d-cover-note').textContent = '';
   $('d-title').textContent = b.title;
-  $('d-author').textContent = [b.author, b.year].filter(Boolean).join(' · ');
+  // Each author is a link to all their books
+  $('d-author').innerHTML = [
+    (b.author || '').split(',').map((a) => a.trim()).filter(Boolean)
+      .map((a) => `<button type="button" class="link author-link" data-author="${escapeHtml(a)}">${escapeHtml(a)}</button>`).join(', '),
+    b.year,
+  ].filter(Boolean).join(' · ');
   $('d-review').value = b.review;
   renderDetails();
   renderSeries();
