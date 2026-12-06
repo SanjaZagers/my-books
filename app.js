@@ -70,7 +70,9 @@ function iconsHtml(b) {
 
 // 'Finished 20 Jun 2025' or 'Started 3 Dec 2026' under the author
 function dateLine(b) {
-  const nice = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const nice = (d) => d.length === 7 // '2025-06' when you only picked a month
+    ? new Date(d + '-15T12:00').toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+    : new Date(d + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   if (b.shelf === 'read' && b.finished) return `<span class="by" style="display:block">Finished ${nice(b.finished)}</span>`;
   if (b.shelf === 'reading' && b.started) return `<span class="by" style="display:block">Started ${nice(b.started)}</span>`;
   return '';
@@ -366,8 +368,8 @@ function renderDetails() {
   const b = findBook(openId);
   document.querySelectorAll('#d-shelves button').forEach((btn) =>
     btn.classList.toggle('active', btn.dataset.shelf === b.shelf));
-  $('d-started').value = b.started || '';
-  $('d-finished').value = b.finished || '';
+  setDatePicker('started', b.started);
+  setDatePicker('finished', b.finished);
   $('d-finished-label').hidden = b.shelf !== 'read';
   document.querySelectorAll('#d-scales .scale').forEach((row) => {
     const field = row.dataset.field;
@@ -419,16 +421,56 @@ $('d-shelves').addEventListener('click', (e) => {
   renderDetails();
 });
 
-// Change the dates by hand (handy for books you read before)
-$('d-started').addEventListener('change', (e) => {
-  findBook(openId).started = e.target.value || null;
-  save();
-});
-$('d-finished').addEventListener('change', (e) => {
-  findBook(openId).finished = e.target.value || today();
-  save();
-  renderDetails();
-});
+// ---------- Dates ----------
+// Simple day / month / year menus. The day is optional: '2025-06' means "some time in June 2025".
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function buildDatePickers() {
+  const thisYear = new Date().getFullYear();
+  const opt = (value, label) => `<option value="${value}">${label}</option>`;
+  document.querySelectorAll('.date-pick').forEach((box) => {
+    box.innerHTML = `
+      <select class="day"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => opt(String(i + 1).padStart(2, '0'), i + 1)).join('')}</select>
+      <select class="month"><option value="">Month</option>${MONTHS.map((m, i) => opt(String(i + 1).padStart(2, '0'), m)).join('')}</select>
+      <select class="year">${Array.from({ length: 40 }, (_, i) => opt(thisYear - i, thisYear - i)).join('')}</select>`;
+  });
+}
+
+function setDatePicker(field, value) {
+  const box = document.querySelector(`.date-pick[data-field=${field}]`);
+  const [y, m, d] = (value || '').split('-');
+  box.querySelector('.year').value = y || new Date().getFullYear();
+  box.querySelector('.month').value = m || '';
+  box.querySelector('.day').value = d || '';
+}
+
+function readDatePicker(field) {
+  const box = document.querySelector(`.date-pick[data-field=${field}]`);
+  const y = box.querySelector('.year').value;
+  const m = box.querySelector('.month').value;
+  const d = box.querySelector('.day').value;
+  if (!m) return null; // no month picked: no date
+  return d ? `${y}-${m}-${d}` : `${y}-${m}`;
+}
+
+document.querySelectorAll('.date-pick').forEach((box) =>
+  box.addEventListener('change', () => {
+    const b = findBook(openId);
+    if (box.dataset.field === 'started') {
+      const oldStart = b.started;
+      b.started = readDatePicker('started');
+      // The finish date follows the start date, unless you already set it yourself
+      const finishWasAuto = !b.finished || b.finished === today() || b.finished === oldStart || b.finished < (b.started || '');
+      if (b.shelf === 'read' && b.started && finishWasAuto) b.finished = b.started;
+    } else {
+      b.finished = readDatePicker('finished') || b.started || today();
+    }
+    save();
+    renderDetails();
+  }));
+
+buildDatePickers();
 
 $('d-scales').addEventListener('click', (e) => {
   const n = Number(e.target.dataset.n);
@@ -477,7 +519,7 @@ $('tabbar').addEventListener('click', (e) => {
 // ---------- Stats ----------
 
 let statsView = 'overview';
-const STATS_VIEWS = { overview: 'Overview', pairing: 'Pairing', queer: 'Queer rep', tropes: 'Tropes & tags' };
+const STATS_VIEWS = { overview: 'Overview', pairing: 'Pairing', queer: 'Queer rep', tropes: 'Tropes' };
 
 function renderStats() {
   const year = new Date().getFullYear();
@@ -488,7 +530,7 @@ function renderStats() {
 
   // Books finished per month this year
   const months = Array(12).fill(0);
-  thisYear.forEach((b) => months[Number(b.finished.slice(5, 7)) - 1]++);
+  thisYear.forEach((b) => { const m = Number(b.finished.slice(5, 7)); if (m) months[m - 1]++; });
   const maxMonth = Math.max(1, ...months);
 
   // Averages over read books that have a score

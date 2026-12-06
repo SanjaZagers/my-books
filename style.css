@@ -147,3 +147,10 @@ label.link { color: var(--rose); text-decoration: underline; cursor: pointer; }
 .trope-filter { flex-wrap: wrap; }
 .stats-switch { margin-bottom: 12px; }
 .stats-switch button { font-size: .85rem; }
+
+/* Date menus */
+.dates { flex-direction: column; gap: 8px; }
+.dates label { flex-direction: row; align-items: center; gap: 10px; }
+.dates label > span, .dates label { font-size: .9rem; }
+.date-pick { display: flex; gap: 6px; flex: 1; justify-content: flex-end; }
+.date-pick select { padding: 7px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: .9rem; }
