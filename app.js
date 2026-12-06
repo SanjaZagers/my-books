@@ -52,6 +52,7 @@ function findBook(id) {
 
 let currentShelf = 'reading';
 let currentTrope = null; // filter: only show books with this trope
+let filterOpen = false;  // is the list of tags to filter on showing?
 
 function coverHtml(book) {
   return book.cover
@@ -80,7 +81,7 @@ function bookInfoHtml(b) {
     <span class="by">${b.author ? 'by ' + escapeHtml(b.author) : ''}${b.year ? ' · ' + b.year : ''}</span>
     ${dateLine(b)}
     <div class="icons">${b.shelf ? iconsHtml(b) : ''}</div>
-    ${b.tropes && b.tropes.length ? `<div class="trope-tags">${b.tropes.map(escapeHtml).join(' · ')}</div>` : ''}</div>`;
+    </div>`;
 }
 
 function renderShelf() {
@@ -89,8 +90,11 @@ function renderShelf() {
   // Trope filter: only the tropes used by books on this shelf
   const used = [...new Set(onShelf.flatMap((b) => b.tropes))].sort();
   if (!used.includes(currentTrope)) currentTrope = null;
+  $('filter-btn').hidden = used.length === 0;
+  $('filter-btn').textContent = currentTrope ? `Tag: ${currentTrope} ✕` : filterOpen ? 'Hide tags' : 'Filter by tag';
+  $('trope-filter').hidden = !filterOpen || currentTrope;
   $('trope-filter').innerHTML = used
-    .map((t) => `<button data-trope="${escapeHtml(t)}" class="${t === currentTrope ? 'active' : ''}">${escapeHtml(t)}</button>`)
+    .map((t) => `<button data-trope="${escapeHtml(t)}">${escapeHtml(t)}</button>`)
     .join('');
 
   const list = onShelf
@@ -124,7 +128,14 @@ $('shelf-tabs').addEventListener('click', (e) => {
 $('trope-filter').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
-  currentTrope = currentTrope === btn.dataset.trope ? null : btn.dataset.trope; // tap again to show all
+  currentTrope = btn.dataset.trope;
+  filterOpen = false;
+  renderShelf();
+});
+
+$('filter-btn').addEventListener('click', () => {
+  if (currentTrope) currentTrope = null; // clear the filter
+  else filterOpen = !filterOpen;
   renderShelf();
 });
 
@@ -161,21 +172,58 @@ async function runSearch(q) {
   searchController = new AbortController();
   $('search-note').textContent = 'Searching…';
   try {
-    const url = 'https://openlibrary.org/search.json?limit=15&fields=key,title,author_name,cover_i,first_publish_year&q=' + encodeURIComponent(q);
-    const data = await (await fetch(url, { signal: searchController.signal })).json();
-    results = data.docs.map((d) => ({
-      id: d.key,
-      title: d.title,
-      author: (d.author_name || []).slice(0, 2).join(', '),
-      year: d.first_publish_year || null,
-      cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null,
-    }));
+    const signal = searchController.signal;
+    // Ask Open Library and Apple Books at the same time, then mix the results
+    const [ol, apple] = await Promise.allSettled([
+      fetch('https://openlibrary.org/search.json?limit=15&fields=key,title,author_name,cover_i,first_publish_year&q=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
+      fetch('https://itunes.apple.com/search?media=ebook&country=us&limit=15&term=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
+    ]);
+    if (signal.aborted) return;
+    if (ol.status === 'rejected' && apple.status === 'rejected') throw ol.reason;
+
+    const fromOL = (ol.value?.docs || [])
+      .filter((d) => d.author_name) // skips the many half-empty duplicates
+      .map((d) => ({
+        id: d.key,
+        title: d.title,
+        author: d.author_name.slice(0, 2).join(', '),
+        year: d.first_publish_year || null,
+        cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null,
+      }));
+    const fromApple = (apple.value?.results || [])
+      .filter((r) => r.trackName && !/summary|study guide|workbook/i.test(r.trackName))
+      .map((r) => ({
+        id: 'apple-' + r.trackId,
+        title: r.trackName,
+        author: r.artistName,
+        year: r.releaseDate ? Number(r.releaseDate.slice(0, 4)) : null,
+        cover: r.artworkUrl100 ? r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/400x600bb.') : null,
+      }));
+    results = mergeResults(fromOL, fromApple);
     $('search-note').textContent = results.length ? '' : 'No books found. Try other words, or add it by hand.';
     renderResults();
     fillMissingCovers(results);
   } catch (err) {
     if (err.name !== 'AbortError') $('search-note').textContent = "Couldn't search. Are you online?";
   }
+}
+
+// Mix both lists (one from each, in turn) and drop the same book showing up twice.
+// If Open Library has no cover but Apple has the same book, use Apple's cover.
+function mergeResults(a, b) {
+  const key = (r) => r.title.toLowerCase().replace(/^(the|a|an) /, '').split(/[:(\[]| - /)[0].replace(/[^a-z0-9]/g, '') + '|' +
+    (r.author.toLowerCase().split(',')[0].trim().split(/[\s.]+/).pop() || '');
+  const merged = new Map();
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    for (const r of [a[i], b[i]]) {
+      if (!r) continue;
+      const k = key(r);
+      const seen = merged.get(k);
+      if (!seen) merged.set(k, r);
+      else if (!seen.cover && r.cover) seen.cover = r.cover;
+    }
+  }
+  return [...merged.values()];
 }
 
 function renderResults() {
@@ -428,6 +476,9 @@ $('tabbar').addEventListener('click', (e) => {
 
 // ---------- Stats ----------
 
+let statsView = 'overview';
+const STATS_VIEWS = { overview: 'Overview', pairing: 'Pairing', queer: 'Queer rep', tropes: 'Tropes & tags' };
+
 function renderStats() {
   const year = new Date().getFullYear();
   const read = books.filter((b) => b.shelf === 'read');
@@ -449,9 +500,24 @@ function renderStats() {
   // How many books with each tag you read this year (all of them, most first)
   const counts = {};
   thisYear.forEach((b) => b.tropes.forEach((t) => (counts[t] = (counts[t] || 0) + 1)));
-  const tagCounts = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const inView = ([t]) =>
+    statsView === 'pairing' ? PAIRINGS.includes(t) : statsView === 'queer' ? QUEER.includes(t) : !PAIRINGS.includes(t) && !QUEER.includes(t);
+  const tagCounts = Object.entries(counts).filter(inView).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const switcher = `<nav class="chips stats-switch">${Object.entries(STATS_VIEWS)
+    .map(([k, label]) => `<button data-view="${k}" class="${k === statsView ? 'active' : ''}">${label}</button>`).join('')}</nav>`;
 
-  $('stats-view').innerHTML = `
+  if (statsView !== 'overview') {
+    $('stats-view').innerHTML = switcher + `
+      <div class="stat-card">
+        <h2>${STATS_VIEWS[statsView]} read in ${year}</h2>
+        ${tagCounts.length ? tagCounts.map(([t, n]) => `<div class="avg-row"><span>${escapeHtml(t)}</span><b>${n} ${n === 1 ? 'book' : 'books'}</b></div>`).join('')
+          : '<p class="note" style="margin:0">Nothing yet. Add these tags to the books you finish this year.</p>'}
+      </div>`;
+    return;
+  }
+
+
+  $('stats-view').innerHTML = switcher + `
     <div class="stat-card">
       <h2>${year} reading goal</h2>
       <div class="big">${thisYear.length}${goal ? `<small style="font-size:1rem;color:var(--muted)"> / ${goal} books</small>` : ''}</div>
@@ -469,17 +535,20 @@ function renderStats() {
       <div class="avg-row"><span>💧 Tears</span><b>${avg('tears')}</b></div>
       <p class="note" style="margin-bottom:0">${read.length} ${read.length === 1 ? 'book' : 'books'} read in total</p>
     </div>
-    <div class="stat-card">
-      <h2>Tags read in ${year}</h2>
-      ${tagCounts.length ? tagCounts.map(([t, n]) => `<div class="avg-row"><span>${escapeHtml(t)}</span><b>${n} ${n === 1 ? 'book' : 'books'}</b></div>`).join('')
-        : '<p class="note" style="margin:0">Add tags to the books you read to see them here.</p>'}
-    </div>`;
+`;
 
   $('goal-input').addEventListener('change', (e) => {
     localStorage.setItem('goal', Math.max(0, Number(e.target.value) || 0));
     renderStats();
   });
 }
+
+$('stats-view').addEventListener('click', (e) => {
+  const btn = e.target.closest('.stats-switch button');
+  if (!btn) return;
+  statsView = btn.dataset.view;
+  renderStats();
+});
 
 // ---------- Backup ----------
 
