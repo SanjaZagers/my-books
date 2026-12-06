@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>My Books</title>
-  <meta name="theme-color" content="#f6f1e7">
+  <meta name="theme-color" content="#ffc9da">
+  <meta name="color-scheme" content="light">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -12,7 +13,7 @@
 </head>
 <body>
   <header>
-    <h1>My Books</h1>
+    <h1>my<b>books</b></h1>
     <button id="menu-btn" class="icon-btn" aria-label="Backup">⋯</button>
   </header>
 
@@ -24,7 +25,7 @@
       <button data-shelf="read">Read</button>
     </nav>
     <p id="shelf-note" class="note"></p>
-    <ul id="shelf-list" class="grid"></ul>
+    <ul id="shelf-list" class="list"></ul>
   </main>
 
   <!-- Add a book -->
@@ -58,7 +59,11 @@
         <button type="button" data-shelf="reading">Reading</button>
         <button type="button" data-shelf="read">Read</button>
       </div>
-      <div class="stars" id="d-stars"></div>
+      <div class="scales" id="d-scales">
+        <div class="scale" data-field="rating"><span>Rating</span><div></div></div>
+        <div class="scale" data-field="spice"><span>Spice</span><div></div></div>
+        <div class="scale" data-field="tears"><span>Tears</span><div></div></div>
+      </div>
       <textarea id="d-review" rows="4" placeholder="Your thoughts (optional)"></textarea>
       <div class="sheet-actions">
         <button type="button" id="d-remove" class="danger">Remove</button>

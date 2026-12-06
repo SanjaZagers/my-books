@@ -1,7 +1,8 @@
 # My Books
 
 A simple personal reading list: search for a book, put it on a shelf
-(Want to read, Reading, Read), give it stars and a few words.
+(Want to read, Reading, Read), rate it with ⭐ stars, 🌶️ spice and 💧 tears,
+and write a few words.
 
 - Plain HTML, CSS and JavaScript. No build step, nothing to install.
 - Book search and covers come from Open Library (openlibrary.org).

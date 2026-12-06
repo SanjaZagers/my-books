@@ -2,12 +2,18 @@
 // Everything is saved in the browser (localStorage) on this device.
 
 const SHELVES = { want: 'Want to read', reading: 'Reading', read: 'Read' };
+const SCALES = { rating: '⭐', spice: '🌶️', tears: '💧' }; // each is scored 0 to 5
 const $ = (id) => document.getElementById(id);
 
 // ---------- Saving and loading ----------
 
-let books = JSON.parse(localStorage.getItem('books') || '[]');
-// Each book: { id, title, author, year, cover, shelf, rating, review, added, finished }
+let books = JSON.parse(localStorage.getItem('books') || '[]').map(withDefaults);
+// Each book: { id, title, author, year, cover, shelf, rating, spice, tears, review, added, finished }
+
+// Books saved before spice and tears existed get 0 for them
+function withDefaults(b) {
+  return { rating: 0, spice: 0, tears: 0, review: '', ...b };
+}
 
 function save() {
   localStorage.setItem('books', JSON.stringify(books));
@@ -27,13 +33,24 @@ function coverHtml(book) {
     : `<div class="cover">${escapeHtml(book.title)}</div>`;
 }
 
+// Small icon row for a book in a list, like ⭐⭐⭐⭐  🌶️🌶️  💧
+function iconsHtml(b) {
+  return Object.entries(SCALES)
+    .filter(([field]) => b[field] > 0)
+    .map(([field, icon]) => `<span>${icon.repeat(b[field])}</span>`)
+    .join('');
+}
+
+function bookInfoHtml(b) {
+  return `<div class="info"><b>${escapeHtml(b.title)}</b>
+    <span class="by">${b.author ? 'by ' + escapeHtml(b.author) : ''}${b.year ? ' · ' + b.year : ''}</span>
+    <div class="icons">${b.shelf ? iconsHtml(b) : ''}</div></div>`;
+}
+
 function renderShelf() {
   const list = books.filter((b) => b.shelf === currentShelf).sort((a, b) => b.added.localeCompare(a.added));
 
-  $('shelf-list').innerHTML = list
-    .map((b) => `<li data-id="${b.id}">${coverHtml(b)}<div class="t">${escapeHtml(b.title)}</div>
-      <div class="r">${b.rating ? '★'.repeat(b.rating) : ''}</div></li>`)
-    .join('');
+  $('shelf-list').innerHTML = list.map((b) => `<li data-id="${b.id}">${coverHtml(b)}${bookInfoHtml(b)}</li>`).join('');
 
   const thisYear = new Date().getFullYear().toString();
   const readThisYear = books.filter((b) => b.shelf === 'read' && (b.finished || '').startsWith(thisYear)).length;
@@ -42,13 +59,17 @@ function renderShelf() {
     : currentShelf === 'read' ? `${list.length} read in total, ${readThisYear} in ${thisYear}.`
     : `${list.length} ${list.length === 1 ? 'book' : 'books'}`;
 
-  document.querySelectorAll('#shelf-tabs button').forEach((btn) =>
-    btn.classList.toggle('active', btn.dataset.shelf === currentShelf));
+  document.querySelectorAll('#shelf-tabs button').forEach((btn) => {
+    const count = books.filter((b) => b.shelf === btn.dataset.shelf).length;
+    btn.innerHTML = `${SHELVES[btn.dataset.shelf]}<span class="count">${count}</span>`;
+    btn.classList.toggle('active', btn.dataset.shelf === currentShelf);
+  });
 }
 
 $('shelf-tabs').addEventListener('click', (e) => {
-  if (!e.target.dataset.shelf) return;
-  currentShelf = e.target.dataset.shelf;
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  currentShelf = btn.dataset.shelf;
   renderShelf();
 });
 
@@ -89,9 +110,8 @@ function renderResults() {
   $('search-list').innerHTML = results
     .map((r) => {
       const mine = findBook(r.id);
-      return `<li data-id="${r.id}">${coverHtml(r)}
-        <div class="info"><b>${escapeHtml(r.title)}</b><span>${escapeHtml(r.author)}${r.year ? ' · ' + r.year : ''}</span></div>
-        ${mine ? `<span class="added">${SHELVES[mine.shelf]}</span>` : '<button>Add</button>'}</li>`;
+      return `<li data-id="${r.id}">${coverHtml(r)}${bookInfoHtml(r)}
+        ${mine ? `<span class="added">✓ ${SHELVES[mine.shelf]}</span>` : '<button class="primary">Add</button>'}</li>`;
     })
     .join('');
 }
@@ -105,7 +125,7 @@ $('search-list').addEventListener('click', (e) => {
 });
 
 function addBook(info) {
-  books.push({ ...info, shelf: 'want', rating: 0, review: '', added: new Date().toISOString(), finished: null });
+  books.push(withDefaults({ ...info, shelf: 'want', added: new Date().toISOString(), finished: null }));
   save();
   renderShelf();
   renderResults();
@@ -146,9 +166,12 @@ function renderDetails() {
   const b = findBook(openId);
   document.querySelectorAll('#d-shelves button').forEach((btn) =>
     btn.classList.toggle('active', btn.dataset.shelf === b.shelf));
-  $('d-stars').innerHTML = [1, 2, 3, 4, 5]
-    .map((n) => `<button type="button" data-n="${n}" class="${n <= b.rating ? 'on' : ''}" aria-label="${n} stars">★</button>`)
-    .join('');
+  document.querySelectorAll('#d-scales .scale').forEach((row) => {
+    const field = row.dataset.field;
+    row.querySelector('div').innerHTML = [1, 2, 3, 4, 5]
+      .map((n) => `<button type="button" data-n="${n}" class="${n <= b[field] ? '' : 'off'}" aria-label="${field} ${n}">${SCALES[field]}</button>`)
+      .join('');
+  });
 }
 
 $('d-shelves').addEventListener('click', (e) => {
@@ -161,11 +184,12 @@ $('d-shelves').addEventListener('click', (e) => {
   renderDetails();
 });
 
-$('d-stars').addEventListener('click', (e) => {
+$('d-scales').addEventListener('click', (e) => {
   const n = Number(e.target.dataset.n);
   if (!n) return;
+  const field = e.target.closest('.scale').dataset.field;
   const b = findBook(openId);
-  b.rating = b.rating === n ? 0 : n; // tap the same star again to clear
+  b[field] = b[field] === n ? 0 : n; // tap the same icon again to clear
   save();
   renderDetails();
 });
@@ -221,7 +245,7 @@ $('import-input').addEventListener('change', async (e) => {
     const imported = JSON.parse(await file.text());
     if (!Array.isArray(imported)) throw new Error();
     if (!confirm(`Replace your list with the ${imported.length} books in this backup?`)) return;
-    books = imported;
+    books = imported.map(withDefaults);
     save();
     renderShelf();
     $('menu-sheet').close();
