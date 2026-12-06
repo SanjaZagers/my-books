@@ -27,6 +27,7 @@
       <button data-shelf="want">Want to read</button>
       <button data-shelf="read">Read</button>
     </nav>
+    <div class="chips trope-filter" id="trope-filter"></div>
     <p id="shelf-note" class="note"></p>
     <ul id="shelf-list" class="list"></ul>
   </main>
@@ -42,9 +43,13 @@
     <p class="note"><button id="manual-btn" class="link">Can't find it? Add it by hand</button></p>
   </main>
 
+  <!-- Stats -->
+  <main id="stats-view" hidden></main>
+
   <nav id="tabbar">
     <button data-view="shelf" class="active"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.8 4 5.3v12.5c3-.5 6-.3 8 1.2 2-1.5 5-1.7 8-1.2V5.3c-3-.5-6-.3-8 1.2zM12 6.5V19"/></svg><span>My books</span></button>
     <button data-view="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Add a book</span></button>
+    <button data-view="stats"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span>Stats</span></button>
   </nav>
 
   <!-- Book details sheet -->
@@ -66,6 +71,15 @@
         <div class="scale" data-field="rating"><span>Rating</span><div></div></div>
         <div class="scale" data-field="spice"><span>Spice</span><div></div></div>
         <div class="scale" data-field="tears"><span>Tears</span><div></div></div>
+      </div>
+      <div class="tropes-box">
+        <span class="label">Pairing</span>
+        <div class="tropes" id="d-pairings"></div>
+        <span class="label">Queer rep 🏳️‍🌈</span>
+        <div class="tropes" id="d-queer"></div>
+        <span class="label">Tropes &amp; tags</span>
+        <div class="tropes" id="d-tropes"></div>
+        <div class="add-trope"><input id="d-trope-input" placeholder="Add your own tag, like a genre"><button type="button" id="d-trope-add">Add</button></div>
       </div>
       <textarea id="d-review" rows="4" placeholder="Your thoughts (optional)"></textarea>
       <div class="sheet-actions">

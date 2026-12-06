@@ -1,18 +1,35 @@
-// My Books: a simple personal reading list.
+// Naughtyreads: a private reading list for the books you keep to yourself.
 // Everything is saved in the browser (localStorage) on this device.
 
 const SHELVES = { want: 'Want to read', reading: 'Reading', read: 'Read' };
 const SCALES = { rating: '⭐', spice: '🌶️', tears: '💧' }; // each is scored 0 to 5
+const TROPES = [
+  'Enemies to lovers', 'Friends to lovers', 'Grumpy x sunshine', 'Fake dating', 'Forced proximity',
+  'Slow burn', 'Second chance', 'Forbidden love', 'Only one bed', 'Touch her and die',
+  'Morally grey', 'Why choose', 'Age gap',
+  'Romantasy', 'Dark romance', 'MM romance', 'Contemporary', 'Mafia', 'Sports romance',
+];
+const PAIRINGS = ['MF', 'MM', 'FF', 'MMM', 'MFM', 'MMF', 'FMF', 'FFM', 'MMMF', 'MMMM'];
+const QUEER = [
+  'Sapphic', 'Achillean', 'Queer romance', 'Bi rep', 'Trans rep', 'Nonbinary rep', 'Ace/aro rep',
+  'Bi awakening', 'Gay for you', 'Coming out', 'Polyamory', 'Reverse harem', 'Queerplatonic',
+];
 const $ = (id) => document.getElementById(id);
 
 // ---------- Saving and loading ----------
 
 let books = JSON.parse(localStorage.getItem('books') || '[]').map(withDefaults);
-// Each book: { id, title, author, year, cover, shelf, rating, spice, tears, review, added, finished }
+// Each book: { id, title, author, year, cover, shelf, rating, spice, tears, tropes, review, added, finished }
 
-// Books saved before spice and tears existed get 0 for them
+// Books saved by older versions get the newer fields filled in
 function withDefaults(b) {
-  return { rating: 0, spice: 0, tears: 0, review: '', ...b };
+  return { rating: 0, spice: 0, tears: 0, tropes: [], review: '', ...b };
+}
+
+// The preset tropes plus any of your own
+function allTropes() {
+  const own = books.flatMap((b) => b.tropes).filter((t) => !TROPES.includes(t) && !PAIRINGS.includes(t) && !QUEER.includes(t));
+  return [...TROPES, ...new Set(own)];
 }
 
 function save() {
@@ -26,6 +43,7 @@ function findBook(id) {
 // ---------- My books ----------
 
 let currentShelf = 'reading';
+let currentTrope = null; // filter: only show books with this trope
 
 function coverHtml(book) {
   return book.cover
@@ -44,11 +62,23 @@ function iconsHtml(b) {
 function bookInfoHtml(b) {
   return `<div class="info"><b>${escapeHtml(b.title)}</b>
     <span class="by">${b.author ? 'by ' + escapeHtml(b.author) : ''}${b.year ? ' · ' + b.year : ''}</span>
-    <div class="icons">${b.shelf ? iconsHtml(b) : ''}</div></div>`;
+    <div class="icons">${b.shelf ? iconsHtml(b) : ''}</div>
+    ${b.tropes && b.tropes.length ? `<div class="trope-tags">${b.tropes.map(escapeHtml).join(' · ')}</div>` : ''}</div>`;
 }
 
 function renderShelf() {
-  const list = books.filter((b) => b.shelf === currentShelf).sort((a, b) => b.added.localeCompare(a.added));
+  const onShelf = books.filter((b) => b.shelf === currentShelf);
+
+  // Trope filter: only the tropes used by books on this shelf
+  const used = [...new Set(onShelf.flatMap((b) => b.tropes))].sort();
+  if (!used.includes(currentTrope)) currentTrope = null;
+  $('trope-filter').innerHTML = used
+    .map((t) => `<button data-trope="${escapeHtml(t)}" class="${t === currentTrope ? 'active' : ''}">${escapeHtml(t)}</button>`)
+    .join('');
+
+  const list = onShelf
+    .filter((b) => !currentTrope || b.tropes.includes(currentTrope))
+    .sort((a, b) => b.added.localeCompare(a.added));
 
   $('shelf-list').innerHTML = list.map((b) => `<li data-id="${b.id}">${coverHtml(b)}${bookInfoHtml(b)}</li>`).join('');
 
@@ -56,6 +86,7 @@ function renderShelf() {
   const readThisYear = books.filter((b) => b.shelf === 'read' && (b.finished || '').startsWith(thisYear)).length;
   $('shelf-note').textContent =
     list.length === 0 ? 'Nothing here yet. Tap "Add a book" to find one.'
+    : currentTrope ? `${list.length} ${list.length === 1 ? 'book' : 'books'} with ${currentTrope}`
     : currentShelf === 'read' ? `${list.length} read in total, ${readThisYear} in ${thisYear}.`
     : `${list.length} ${list.length === 1 ? 'book' : 'books'}`;
 
@@ -70,6 +101,13 @@ $('shelf-tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
   currentShelf = btn.dataset.shelf;
+  renderShelf();
+});
+
+$('trope-filter').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  currentTrope = currentTrope === btn.dataset.trope ? null : btn.dataset.trope; // tap again to show all
   renderShelf();
 });
 
@@ -172,7 +210,38 @@ function renderDetails() {
       .map((n) => `<button type="button" data-n="${n}" class="${n <= b[field] ? '' : 'off'}" aria-label="${field} ${n}">${SCALES[field]}</button>`)
       .join('');
   });
+  const chip = (t) => `<button type="button" data-trope="${escapeHtml(t)}" class="${b.tropes.includes(t) ? 'on' : ''}">${escapeHtml(t)}</button>`;
+  $('d-pairings').innerHTML = PAIRINGS.map(chip).join('');
+  $('d-queer').innerHTML = QUEER.map(chip).join('');
+  $('d-tropes').innerHTML = allTropes().map(chip).join('');
 }
+
+// Pairings, queer rep and tropes are all saved as tags on the book
+$('d-pairings').addEventListener('click', toggleTag);
+$('d-queer').addEventListener('click', toggleTag);
+$('d-tropes').addEventListener('click', toggleTag);
+function toggleTag(e) {
+  const t = e.target.dataset.trope;
+  if (!t) return;
+  const b = findBook(openId);
+  b.tropes = b.tropes.includes(t) ? b.tropes.filter((x) => x !== t) : [...b.tropes, t];
+  save();
+  renderDetails();
+}
+
+function addOwnTrope() {
+  const t = $('d-trope-input').value.trim();
+  if (!t) return;
+  const b = findBook(openId);
+  if (!b.tropes.includes(t)) b.tropes.push(t);
+  $('d-trope-input').value = '';
+  save();
+  renderDetails();
+}
+$('d-trope-add').addEventListener('click', addOwnTrope);
+$('d-trope-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); addOwnTrope(); }
+});
 
 $('d-shelves').addEventListener('click', (e) => {
   const shelf = e.target.dataset.shelf;
@@ -222,9 +291,66 @@ $('tabbar').addEventListener('click', (e) => {
   if (!btn) return;
   $('shelf-view').hidden = btn.dataset.view !== 'shelf';
   $('add-view').hidden = btn.dataset.view !== 'add';
+  $('stats-view').hidden = btn.dataset.view !== 'stats';
+  if (btn.dataset.view === 'stats') renderStats();
   document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('active', b === btn));
   if (btn.dataset.view === 'add') $('search-input').focus();
 });
+
+// ---------- Stats ----------
+
+function renderStats() {
+  const year = new Date().getFullYear();
+  const read = books.filter((b) => b.shelf === 'read');
+  const thisYear = read.filter((b) => (b.finished || '').startsWith(String(year)));
+  const goal = Number(localStorage.getItem('goal') || 0);
+  const pct = goal ? Math.min(100, Math.round((thisYear.length / goal) * 100)) : 0;
+
+  // Books finished per month this year
+  const months = Array(12).fill(0);
+  thisYear.forEach((b) => months[new Date(b.finished).getMonth()]++);
+  const maxMonth = Math.max(1, ...months);
+
+  // Averages over read books that have a score
+  const avg = (field) => {
+    const scored = read.filter((b) => b[field] > 0);
+    return scored.length ? (scored.reduce((sum, b) => sum + b[field], 0) / scored.length).toFixed(1) : '–';
+  };
+
+  // How many books with each tag you read this year (all of them, most first)
+  const counts = {};
+  thisYear.forEach((b) => b.tropes.forEach((t) => (counts[t] = (counts[t] || 0) + 1)));
+  const tagCounts = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+  $('stats-view').innerHTML = `
+    <div class="stat-card">
+      <h2>${year} reading goal</h2>
+      <div class="big">${thisYear.length}${goal ? `<small style="font-size:1rem;color:var(--muted)"> / ${goal} books</small>` : ''}</div>
+      ${goal ? `<div class="bar"><div style="width:${pct}%"></div></div><p class="note" style="margin:0">${pct}% done${pct >= 100 ? ' 🎉' : ''}</p>` : ''}
+      <div class="goal-row" style="margin-top:10px">Goal: <input id="goal-input" type="number" min="0" value="${goal || ''}" placeholder="0"> books this year</div>
+    </div>
+    <div class="stat-card">
+      <h2>Books per month</h2>
+      <div class="months">${months.map((n, i) => `<div>${n || ''}<i style="height:${(n / maxMonth) * 70}%"></i>${'JFMAMJJASOND'[i]}</div>`).join('')}</div>
+    </div>
+    <div class="stat-card">
+      <h2>Your averages</h2>
+      <div class="avg-row"><span>⭐ Rating</span><b>${avg('rating')}</b></div>
+      <div class="avg-row"><span>🌶️ Spice</span><b>${avg('spice')}</b></div>
+      <div class="avg-row"><span>💧 Tears</span><b>${avg('tears')}</b></div>
+      <p class="note" style="margin-bottom:0">${read.length} ${read.length === 1 ? 'book' : 'books'} read in total</p>
+    </div>
+    <div class="stat-card">
+      <h2>Tags read in ${year}</h2>
+      ${tagCounts.length ? tagCounts.map(([t, n]) => `<div class="avg-row"><span>${escapeHtml(t)}</span><b>${n} ${n === 1 ? 'book' : 'books'}</b></div>`).join('')
+        : '<p class="note" style="margin:0">Add tags to the books you read to see them here.</p>'}
+    </div>`;
+
+  $('goal-input').addEventListener('change', (e) => {
+    localStorage.setItem('goal', Math.max(0, Number(e.target.value) || 0));
+    renderStats();
+  });
+}
 
 // ---------- Backup ----------
 
@@ -234,7 +360,7 @@ $('export-btn').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify(books, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `my-books-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `naughtyreads-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
 });
 
@@ -250,7 +376,7 @@ $('import-input').addEventListener('change', async (e) => {
     renderShelf();
     $('menu-sheet').close();
   } catch {
-    alert("That file isn't a My Books backup.");
+    alert("That file isn't a Naughtyreads backup.");
   }
   e.target.value = '';
 });
