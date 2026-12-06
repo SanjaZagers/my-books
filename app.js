@@ -56,7 +56,7 @@ let currentTrope = null; // filter: only show books with this trope
 function coverHtml(book) {
   return book.cover
     ? `<img class="cover" src="${book.cover}" alt="" loading="lazy">`
-    : `<div class="cover">${escapeHtml(book.title)}</div>`;
+    : `<div class="cover blank"><b>${escapeHtml(book.title)}</b><span>${escapeHtml(book.author)}</span></div>`;
 }
 
 // Small icon row for a book in a list, like ⭐⭐⭐⭐  🌶️🌶️  💧
@@ -172,6 +172,7 @@ async function runSearch(q) {
     }));
     $('search-note').textContent = results.length ? '' : 'No books found. Try other words, or add it by hand.';
     renderResults();
+    fillMissingCovers(results);
   } catch (err) {
     if (err.name !== 'AbortError') $('search-note').textContent = "Couldn't search. Are you online?";
   }
@@ -198,6 +199,7 @@ $('search-list').addEventListener('click', (e) => {
 function addBook(info) {
   books.push(withDefaults({ ...info, shelf: 'want', added: new Date().toISOString(), finished: null }));
   save();
+  if (!info.cover) fillSavedCovers().then(() => openId === info.id && renderCover());
   renderShelf();
   renderResults();
   openBook(info.id); // so you can pick the shelf straight away
@@ -217,6 +219,85 @@ $('manual-sheet').addEventListener('close', () => {
   addBook({ id: 'own-' + Date.now(), title, author: $('m-author').value.trim(), year: null, cover: null });
 });
 
+// ---------- Covers ----------
+// Open Library has no cover for many books, so we also look in Apple Books (free, no account needed).
+
+async function appleCovers(book) {
+  const term = `${book.title} ${book.author || ''}`.trim();
+  const res = await fetch('https://itunes.apple.com/search?media=ebook&limit=8&term=' + encodeURIComponent(term));
+  const data = await res.json();
+  return data.results.map((r) => r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/400x600bb.'));
+}
+
+async function findCover(book) {
+  try {
+    return (await appleCovers(book))[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+// Fill in covers for search results that have none (one at a time, so it stays quick)
+async function fillMissingCovers(list) {
+  for (const r of list) {
+    if (r.cover || list !== results) continue; // stop if a newer search started
+    r.cover = await findCover(r);
+    if (r.cover && list === results) renderResults();
+  }
+}
+
+// Books saved without a cover get one try each
+async function fillSavedCovers() {
+  for (const b of books.filter((b) => !b.cover && !b.coverTried)) {
+    b.cover = await findCover(b);
+    b.coverTried = true;
+    save();
+    renderShelf();
+  }
+}
+
+// "Find another cover": go to the next cover Apple Books has for this book
+async function nextCover() {
+  const b = findBook(openId);
+  $('d-cover-note').textContent = 'Looking…';
+  try {
+    const covers = await appleCovers(b);
+    if (!covers.length) throw new Error();
+    b.cover = covers[(covers.indexOf(b.cover) + 1) % covers.length];
+    $('d-cover-note').textContent = '';
+  } catch {
+    $('d-cover-note').textContent = 'No other covers found. Try your own photo.';
+  }
+  save();
+  renderCover();
+}
+
+// "Use my own photo": shrink the picture so it doesn't fill up the phone's storage
+function ownCover(file) {
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = Math.round((img.height / img.width) * 240);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    findBook(openId).cover = canvas.toDataURL('image/jpeg', 0.75);
+    save();
+    renderCover();
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(file);
+}
+
+function renderCover() {
+  $('d-cover').innerHTML = coverHtml(findBook(openId));
+}
+
+$('d-cover-find').addEventListener('click', nextCover);
+$('d-cover-file').addEventListener('change', (e) => {
+  if (e.target.files[0]) ownCover(e.target.files[0]);
+  e.target.value = '';
+});
+
 // ---------- Book details ----------
 
 let openId = null;
@@ -224,8 +305,8 @@ let openId = null;
 function openBook(id) {
   const b = findBook(id);
   openId = id;
-  $('d-cover').src = b.cover || '';
-  $('d-cover').hidden = !b.cover;
+  renderCover();
+  $('d-cover-note').textContent = '';
   $('d-title').textContent = b.title;
   $('d-author').textContent = [b.author, b.year].filter(Boolean).join(' · ');
   $('d-review').value = b.review;
@@ -436,5 +517,6 @@ function escapeHtml(s) {
 }
 
 renderShelf();
+fillSavedCovers();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

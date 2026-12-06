@@ -56,10 +56,15 @@
   <dialog id="book-sheet">
     <form method="dialog" class="sheet">
       <div class="sheet-head">
-        <img id="d-cover" alt="">
+        <div id="d-cover"></div>
         <div>
           <h2 id="d-title"></h2>
           <p id="d-author"></p>
+          <div class="cover-actions">
+            <button type="button" id="d-cover-find" class="link">Find another cover</button>
+            <label class="link">Use my own photo<input type="file" id="d-cover-file" accept="image/*" hidden></label>
+          </div>
+          <p id="d-cover-note" class="note"></p>
         </div>
       </div>
       <div class="chips" id="d-shelves">

@@ -127,3 +127,16 @@ dialog { max-height: 92vh; overflow-y: auto; }
 .dates label { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: .9rem; color: var(--muted); }
 .dates label[hidden] { display: none; }
 .dates input { padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; }
+
+/* Covers */
+.cover.blank { background: linear-gradient(160deg, #ffc9da, #f29ab5); color: #fff; flex-direction: column; gap: 3px; padding: 6px; }
+.cover.blank b { font-family: 'Fraunces', Georgia, serif; font-size: .66rem; line-height: 1.15; }
+.cover.blank span { font-size: .55rem; opacity: .9; }
+#d-cover .cover { width: 90px; font-size: .8rem; }
+#d-cover .cover.blank b { font-size: .8rem; }
+#d-cover .cover.blank span { font-size: .65rem; }
+.sheet-head { align-items: flex-start; }
+.cover-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 10px; font-size: .85rem; }
+label.link { color: var(--rose); text-decoration: underline; cursor: pointer; }
+#d-cover-note { margin: 4px 0 0; font-size: .8rem; }
+#d-cover-note:empty { display: none; }
