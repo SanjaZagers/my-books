@@ -1,4 +1,4 @@
-# My Books
+# Naughtyreads
 
 A simple personal reading list: search for a book, put it on a shelf
 (Want to read, Reading, Read), rate it with ⭐ stars, 🌶️ spice and 💧 tears,

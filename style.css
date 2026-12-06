@@ -11,7 +11,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font: 16px/1.4 system-ui, sans-serif;
+  font: 16px/1.4 'DM Sans', system-ui, sans-serif;
   padding-bottom: calc(76px + env(safe-area-inset-bottom));
 }
 button, input, textarea { font: inherit; color: inherit; }
@@ -26,9 +26,9 @@ header {
   display: flex; align-items: center; justify-content: space-between;
   background: linear-gradient(135deg, #ffc9da, #ffe6ee); padding: 18px 16px 14px; border-bottom: 1px solid var(--line);
 }
-h1 { font-family: Georgia, serif; font-weight: normal; font-size: 1.6rem; margin: 0; letter-spacing: -.5px; }
+h1 { font-family: 'Fraunces', Georgia, serif; font-weight: normal; font-size: 1.6rem; margin: 0; letter-spacing: -.5px; }
 h1 b { color: var(--rose); }
-h2 { font-family: Georgia, serif; font-size: 1.25rem; margin: 0 0 4px; line-height: 1.25; }
+h2 { font-family: 'Fraunces', Georgia, serif; font-size: 1.25rem; margin: 0 0 4px; line-height: 1.25; }
 .icon-btn { font-size: 1.3rem; padding: 0 12px; background: transparent; border: none; }
 main { padding: 12px 16px; }
 
@@ -49,10 +49,10 @@ main { padding: 12px 16px; }
   width: 64px; flex: none; aspect-ratio: 2/3; object-fit: cover; border-radius: 4px 8px 8px 4px;
   background: var(--blush); box-shadow: 0 2px 6px #3d2b3326;
   display: flex; align-items: center; justify-content: center; text-align: center;
-  padding: 4px; font-family: Georgia, serif; font-size: .62rem; color: var(--muted); overflow: hidden;
+  padding: 4px; font-family: 'Fraunces', Georgia, serif; font-size: .62rem; color: var(--muted); overflow: hidden;
 }
 .info { flex: 1; min-width: 0; }
-.info b { display: block; font-family: Georgia, serif; font-size: 1.05rem; line-height: 1.25; }
+.info b { display: block; font-family: 'Fraunces', Georgia, serif; font-size: 1.05rem; line-height: 1.25; }
 .info .by { color: var(--muted); font-size: .88rem; }
 .icons { margin-top: 6px; font-size: .85rem; display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .icons .off { filter: grayscale(1); opacity: .25; }
@@ -93,3 +93,4 @@ dialog::backdrop { background: #3d2b3366; }
 .scale button { border: none; background: none; font-size: 1.5rem; padding: 0 3px; line-height: 1.25; }
 .scale button.off { filter: grayscale(1); opacity: .25; }
 img.cover { padding: 0; }
+#tabbar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

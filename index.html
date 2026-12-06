@@ -3,17 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>My Books</title>
+  <title>Naughtyreads</title>
   <meta name="theme-color" content="#ffc9da">
   <meta name="color-scheme" content="light">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=DM+Sans:wght@400;500;700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <h1>my<b>books</b></h1>
+    <h1>naughty<b>reads</b></h1>
     <button id="menu-btn" class="icon-btn" aria-label="Backup">⋯</button>
   </header>
 
@@ -40,8 +43,8 @@
   </main>
 
   <nav id="tabbar">
-    <button data-view="shelf" class="active">📚<span>My books</span></button>
-    <button data-view="add">＋<span>Add a book</span></button>
+    <button data-view="shelf" class="active"><svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.8 4 5.3v12.5c3-.5 6-.3 8 1.2 2-1.5 5-1.7 8-1.2V5.3c-3-.5-6-.3-8 1.2zM12 6.5V19"/></svg><span>My books</span></button>
+    <button data-view="add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Add a book</span></button>
   </nav>
 
   <!-- Book details sheet -->

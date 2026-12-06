@@ -1,10 +1,10 @@
 {
-  "name": "My Books",
-  "short_name": "My Books",
+  "name": "Naughtyreads",
+  "short_name": "Naughtyreads",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#fff0f4",
+  "background_color": "#ffdce7",
   "theme_color": "#ffc9da",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
