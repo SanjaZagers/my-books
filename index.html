@@ -35,7 +35,7 @@
   <!-- Add a book -->
   <main id="add-view" hidden>
     <form id="search-form">
-      <input id="search-input" type="search" placeholder="Title or author" autocomplete="off">
+      <input id="search-input" type="search" placeholder="Start typing a title or author" autocomplete="off">
       <button type="submit">Search</button>
     </form>
     <p id="search-note" class="note"></p>
@@ -66,6 +66,10 @@
         <button type="button" data-shelf="want">Want to read</button>
         <button type="button" data-shelf="reading">Reading</button>
         <button type="button" data-shelf="read">Read</button>
+      </div>
+      <div class="dates">
+        <label>Started<input type="date" id="d-started"></label>
+        <label id="d-finished-label">Finished<input type="date" id="d-finished"></label>
       </div>
       <div class="scales" id="d-scales">
         <div class="scale" data-field="rating"><span>Rating</span><div></div></div>

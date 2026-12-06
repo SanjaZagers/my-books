@@ -19,11 +19,19 @@ const $ = (id) => document.getElementById(id);
 // ---------- Saving and loading ----------
 
 let books = JSON.parse(localStorage.getItem('books') || '[]').map(withDefaults);
-// Each book: { id, title, author, year, cover, shelf, rating, spice, tears, tropes, review, added, finished }
+// Each book: { id, title, author, year, cover, shelf, rating, spice, tears, tropes, review, added, started, finished }
+// started and finished are dates like '2026-12-06'
 
 // Books saved by older versions get the newer fields filled in
 function withDefaults(b) {
-  return { rating: 0, spice: 0, tears: 0, tropes: [], review: '', ...b };
+  const book = { rating: 0, spice: 0, tears: 0, tropes: [], review: '', started: null, ...b };
+  if (book.finished) book.finished = book.finished.slice(0, 10); // older versions saved a full timestamp
+  return book;
+}
+
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 // The preset tropes plus any of your own
@@ -59,9 +67,18 @@ function iconsHtml(b) {
     .join('');
 }
 
+// 'Finished 20 Jun 2025' or 'Started 3 Dec 2026' under the author
+function dateLine(b) {
+  const nice = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  if (b.shelf === 'read' && b.finished) return `<span class="by" style="display:block">Finished ${nice(b.finished)}</span>`;
+  if (b.shelf === 'reading' && b.started) return `<span class="by" style="display:block">Started ${nice(b.started)}</span>`;
+  return '';
+}
+
 function bookInfoHtml(b) {
   return `<div class="info"><b>${escapeHtml(b.title)}</b>
     <span class="by">${b.author ? 'by ' + escapeHtml(b.author) : ''}${b.year ? ' · ' + b.year : ''}</span>
+    ${dateLine(b)}
     <div class="icons">${b.shelf ? iconsHtml(b) : ''}</div>
     ${b.tropes && b.tropes.length ? `<div class="trope-tags">${b.tropes.map(escapeHtml).join(' · ')}</div>` : ''}</div>`;
 }
@@ -120,16 +137,32 @@ $('shelf-list').addEventListener('click', (e) => {
 
 let results = [];
 
-$('search-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
+// Results show up while you type (after a short pause), and again when you press Search
+let searchTimer = null;
+let searchController = null;
+
+$('search-input').addEventListener('input', () => {
+  clearTimeout(searchTimer);
   const q = $('search-input').value.trim();
+  if (q.length < 3) return;
+  searchTimer = setTimeout(() => runSearch(q), 350);
+});
+
+$('search-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  clearTimeout(searchTimer);
+  $('search-input').blur(); // hides the phone keyboard
+  runSearch($('search-input').value.trim());
+});
+
+async function runSearch(q) {
   if (!q) return;
-  $('search-input').blur();
+  if (searchController) searchController.abort(); // stop an older search that is still loading
+  searchController = new AbortController();
   $('search-note').textContent = 'Searching…';
-  $('search-list').innerHTML = '';
   try {
-    const url = 'https://openlibrary.org/search.json?limit=20&fields=key,title,author_name,cover_i,first_publish_year&q=' + encodeURIComponent(q);
-    const data = await (await fetch(url)).json();
+    const url = 'https://openlibrary.org/search.json?limit=15&fields=key,title,author_name,cover_i,first_publish_year&q=' + encodeURIComponent(q);
+    const data = await (await fetch(url, { signal: searchController.signal })).json();
     results = data.docs.map((d) => ({
       id: d.key,
       title: d.title,
@@ -139,10 +172,10 @@ $('search-form').addEventListener('submit', async (e) => {
     }));
     $('search-note').textContent = results.length ? '' : 'No books found. Try other words, or add it by hand.';
     renderResults();
-  } catch {
-    $('search-note').textContent = "Couldn't search. Are you online?";
+  } catch (err) {
+    if (err.name !== 'AbortError') $('search-note').textContent = "Couldn't search. Are you online?";
   }
-});
+}
 
 function renderResults() {
   $('search-list').innerHTML = results
@@ -204,6 +237,9 @@ function renderDetails() {
   const b = findBook(openId);
   document.querySelectorAll('#d-shelves button').forEach((btn) =>
     btn.classList.toggle('active', btn.dataset.shelf === b.shelf));
+  $('d-started').value = b.started || '';
+  $('d-finished').value = b.finished || '';
+  $('d-finished-label').hidden = b.shelf !== 'read';
   document.querySelectorAll('#d-scales .scale').forEach((row) => {
     const field = row.dataset.field;
     row.querySelector('div').innerHTML = [1, 2, 3, 4, 5]
@@ -248,7 +284,19 @@ $('d-shelves').addEventListener('click', (e) => {
   if (!shelf) return;
   const b = findBook(openId);
   b.shelf = shelf;
-  b.finished = shelf === 'read' ? b.finished || new Date().toISOString() : null;
+  if (shelf !== 'want') b.started = b.started || today();
+  b.finished = shelf === 'read' ? b.finished || today() : null;
+  save();
+  renderDetails();
+});
+
+// Change the dates by hand (handy for books you read before)
+$('d-started').addEventListener('change', (e) => {
+  findBook(openId).started = e.target.value || null;
+  save();
+});
+$('d-finished').addEventListener('change', (e) => {
+  findBook(openId).finished = e.target.value || today();
   save();
   renderDetails();
 });
@@ -308,7 +356,7 @@ function renderStats() {
 
   // Books finished per month this year
   const months = Array(12).fill(0);
-  thisYear.forEach((b) => months[new Date(b.finished).getMonth()]++);
+  thisYear.forEach((b) => months[Number(b.finished.slice(5, 7)) - 1]++);
   const maxMonth = Math.max(1, ...months);
 
   // Averages over read books that have a score
