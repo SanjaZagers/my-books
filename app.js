@@ -233,7 +233,7 @@ async function searchIsbn(isbn, signal) {
       ...seriesFrom(d),
     }));
   const fromApple = (apple.value?.results || []).map((r) => appleBook(r.trackId || r.collectionId, r.trackName || r.collectionName, r)).filter(Boolean);
-  results = mergeResults(fromOL, fromApple);
+  results = mergeResults(fromOL, fromApple).map((r) => ({ ...r, isbn })); // keep the ISBN with the book
   renderResults();
   if (results.length) {
     $('search-note').textContent = `Found by ISBN ${isbn}:`;
@@ -313,15 +313,60 @@ function addBook(info, open = true) {
 $('manual-btn').addEventListener('click', () => {
   $('manual-form').reset();
   const searched = $('search-input').value.trim();
-  $('m-title').value = asIsbn(searched) ? '' : searched; // start with what you searched for (unless it was an ISBN)
+  // Start with what you searched for: an ISBN goes in the ISBN box, anything else is the title
+  if (asIsbn(searched)) $('m-isbn').value = asIsbn(searched);
+  else $('m-title').value = searched;
+  $('m-note').textContent = '';
   $('manual-sheet').showModal();
 });
 
-$('manual-sheet').addEventListener('close', () => {
+// Typing an ISBN fills in the title and author if a book source knows it
+$('m-isbn').addEventListener('change', async () => {
+  const isbn = asIsbn($('m-isbn').value);
+  if (!isbn) return;
+  $('m-note').textContent = 'Looking up this ISBN…';
+  const found = await lookupIsbn(isbn);
+  if (found) {
+    if (!$('m-title').value.trim()) $('m-title').value = found.title;
+    if (!$('m-author').value.trim()) $('m-author').value = found.author;
+    $('m-note').textContent = 'Found it! Check the details and tap Add.';
+  } else {
+    $('m-note').textContent = 'No details found for this ISBN. Just fill in the title and author.';
+  }
+});
+
+async function lookupIsbn(isbn) {
+  try {
+    const [ol, apple] = await Promise.allSettled([
+      fetch(`https://openlibrary.org/search.json?q=isbn:${isbn}&fields=title,author_name`).then((r) => r.json()),
+      fetch(`https://itunes.apple.com/lookup?isbn=${isbn}&country=us`).then((r) => r.json()),
+    ]);
+    const d = (ol.value?.docs || []).find((x) => x.author_name && !/^untitled/i.test(x.title));
+    if (d) return { title: d.title, author: d.author_name.slice(0, 2).join(', ') };
+    const r = (apple.value?.results || [])[0];
+    if (r) return { title: r.trackName || r.collectionName, author: r.artistName };
+  } catch {}
+  return null;
+}
+
+// Open Library has covers for many ISBNs; this checks if there really is one
+function isbnCover(isbn) {
+  return new Promise((resolve) => {
+    const url = `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`;
+    const img = new Image();
+    img.onload = () => resolve(url);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+$('manual-sheet').addEventListener('close', async () => {
   if ($('manual-sheet').returnValue !== 'add') return;
   const title = $('m-title').value.trim();
   if (!title) return;
-  addBook({ id: 'own-' + Date.now(), title, author: $('m-author').value.trim(), year: null, cover: null });
+  const isbn = asIsbn($('m-isbn').value);
+  const cover = isbn ? await isbnCover(isbn) : null;
+  addBook({ id: 'own-' + Date.now(), title, author: $('m-author').value.trim(), year: null, cover, isbn });
 });
 
 // ---------- Covers ----------

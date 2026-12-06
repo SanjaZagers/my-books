@@ -114,7 +114,9 @@
   <!-- Add by hand -->
   <dialog id="manual-sheet">
     <form method="dialog" class="sheet" id="manual-form">
-      <h2>Add a book by hand</h2>
+      <h2>Add a book yourself</h2>
+      <input id="m-isbn" placeholder="ISBN (optional, fills in the rest)" inputmode="numeric">
+      <p id="m-note" class="note" style="margin:0"></p>
       <input id="m-title" placeholder="Title" required>
       <input id="m-author" placeholder="Author">
       <div class="sheet-actions">

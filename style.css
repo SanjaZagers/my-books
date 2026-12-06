@@ -180,3 +180,4 @@ label.link { color: var(--rose); text-decoration: underline; cursor: pointer; }
 
 /* Add it yourself */
 .manual-btn { display: block; width: 100%; margin: 14px 0; padding: 12px; border: 1.5px dashed var(--rose); background: var(--blush); color: var(--rose); border-radius: 14px; font-weight: 500; }
+#m-note:empty { display: none; }
