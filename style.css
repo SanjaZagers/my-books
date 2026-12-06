@@ -171,3 +171,9 @@ label.link { color: var(--rose); text-decoration: underline; cursor: pointer; }
 .author-link { font-size: inherit; color: var(--muted); text-decoration-color: var(--line); }
 #author-sheet { z-index: 2; }
 #author-list li { box-shadow: none; border: 1px solid var(--line); }
+
+/* Cover picker */
+.cover-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 8px; }
+.cover-choices:empty { display: none; }
+.cover-choices button { padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; }
+.cover-choices img { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 4px; display: block; background: var(--blush); }

@@ -282,11 +282,38 @@ $('manual-sheet').addEventListener('close', () => {
 // ---------- Covers ----------
 // Open Library has no cover for many books, so we also look in Apple Books (free, no account needed).
 
+// Covers from Apple Books, only for the same book (same main title and author)
 async function appleCovers(book) {
   const term = `${book.title} ${book.author || ''}`.trim();
-  const res = await fetch('https://itunes.apple.com/search?media=ebook&limit=8&term=' + encodeURIComponent(term));
-  const data = await res.json();
-  return data.results.map((r) => r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/400x600bb.'));
+  const data = await (await fetch('https://itunes.apple.com/search?media=ebook&limit=15&term=' + encodeURIComponent(term))).json();
+  return data.results
+    .filter((r) => r.trackName && r.artworkUrl100 && matchKey({ title: r.trackName, author: r.artistName }) === matchKey(book))
+    .map((r) => r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/400x600bb.'));
+}
+
+// Covers of other editions of the same book on Open Library
+async function openLibraryCovers(book) {
+  const urls = [];
+  if (book.id.startsWith('/works/')) {
+    const ed = await (await fetch(`https://openlibrary.org${book.id}/editions.json?limit=60`)).json();
+    for (const e of ed.entries) {
+      const english = !e.languages || e.languages.some((l) => l.key === '/languages/eng');
+      if (english) for (const c of e.covers || []) if (c > 0) urls.push(`https://covers.openlibrary.org/b/id/${c}-M.jpg`);
+    }
+  }
+  const q = `${book.title} ${book.author || ''}`;
+  const data = await (await fetch('https://openlibrary.org/search.json?limit=10&fields=title,author_name,cover_i&q=' + encodeURIComponent(q))).json();
+  for (const d of data.docs) {
+    if (d.cover_i && matchKey({ title: d.title, author: (d.author_name || [])[0] }) === matchKey(book)) {
+      urls.push(`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`);
+    }
+  }
+  return urls;
+}
+
+async function allCovers(book) {
+  const [a, o] = await Promise.allSettled([appleCovers(book), openLibraryCovers(book)]);
+  return [...new Set([...(a.value || []), ...(o.value || [])])].slice(0, 24);
 }
 
 async function findCover(book) {
@@ -316,21 +343,35 @@ async function fillSavedCovers() {
   }
 }
 
-// "Find another cover": go to the next cover Apple Books has for this book
-async function nextCover() {
+// "Find another cover": show the covers of this same book to pick from
+async function showCoverChoices() {
   const b = findBook(openId);
-  $('d-cover-note').textContent = 'Looking…';
-  try {
-    const covers = await appleCovers(b);
-    if (!covers.length) throw new Error();
-    b.cover = covers[(covers.indexOf(b.cover) + 1) % covers.length];
-    $('d-cover-note').textContent = '';
-  } catch {
-    $('d-cover-note').textContent = 'No other covers found. Try your own photo.';
+  $('d-cover-note').textContent = 'Looking for covers of this book…';
+  $('d-cover-choices').innerHTML = '';
+  let covers = [];
+  try { covers = await allCovers(b); } catch {}
+  if (openId !== b.id) return;
+  covers = covers.filter((c) => c !== b.cover);
+  if (!covers.length) {
+    $('d-cover-note').textContent = 'No other covers found for this book. Try "Use my own photo".';
+    return;
   }
+  $('d-cover-note').textContent = 'Tap the cover you want:';
+  $('d-cover-choices').innerHTML = covers.map((c) => `<button type="button" data-cover="${c}"><img src="${c}" alt="" loading="lazy"></button>`).join('');
+}
+
+$('d-cover-choices').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  findBook(openId).cover = btn.dataset.cover;
   save();
   renderCover();
-}
+  $('d-cover-choices').innerHTML = '';
+  $('d-cover-note').textContent = '';
+});
+
+// Hide covers that fail to load (Open Library sometimes has empty ones)
+$('d-cover-choices').addEventListener('error', (e) => e.target.closest('button')?.remove(), true);
 
 // "Use my own photo": shrink the picture so it doesn't fill up the phone's storage
 function ownCover(file) {
@@ -352,7 +393,7 @@ function renderCover() {
   $('d-cover').innerHTML = coverHtml(findBook(openId));
 }
 
-$('d-cover-find').addEventListener('click', nextCover);
+$('d-cover-find').addEventListener('click', showCoverChoices);
 $('d-cover-file').addEventListener('change', (e) => {
   if (e.target.files[0]) ownCover(e.target.files[0]);
   e.target.value = '';
@@ -589,6 +630,7 @@ function openBook(id) {
   openId = id;
   renderCover();
   $('d-cover-note').textContent = '';
+  $('d-cover-choices').innerHTML = '';
   $('d-title').textContent = b.title;
   // Each author is a link to all their books
   $('d-author').innerHTML = [
