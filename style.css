@@ -177,3 +177,6 @@ label.link { color: var(--rose); text-decoration: underline; cursor: pointer; }
 .cover-choices:empty { display: none; }
 .cover-choices button { padding: 0; border: 2px solid transparent; border-radius: 6px; background: none; }
 .cover-choices img { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: 4px; display: block; background: var(--blush); }
+
+/* Add it yourself */
+.manual-btn { display: block; width: 100%; margin: 14px 0; padding: 12px; border: 1.5px dashed var(--rose); background: var(--blush); color: var(--rose); border-radius: 14px; font-weight: 500; }

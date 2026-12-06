@@ -174,15 +174,19 @@ async function runSearch(q) {
   if (searchController) searchController.abort(); // stop an older search that is still loading
   searchController = new AbortController();
   $('search-note').textContent = 'Searching…';
+  const isbn = asIsbn(q);
+  if (isbn) return searchIsbn(isbn, searchController.signal);
   try {
     const signal = searchController.signal;
-    // Ask Open Library and Apple Books at the same time, then mix the results
-    const [ol, apple] = await Promise.allSettled([
-      fetch('https://openlibrary.org/search.json?limit=15&fields=key,title,author_name,cover_i,first_publish_year,series_key,series_name,series_position&q=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
-      fetch('https://itunes.apple.com/search?media=ebook&country=us&limit=15&term=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
+    // Ask Open Library, Apple Books and Apple audiobooks at the same time, then mix the results.
+    // (Audiobooks find many Kindle Unlimited books that aren't sold as Apple ebooks.)
+    const [ol, apple, audio] = await Promise.allSettled([
+      fetch('https://openlibrary.org/search.json?limit=20&fields=key,title,author_name,cover_i,first_publish_year,series_key,series_name,series_position&q=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
+      fetch('https://itunes.apple.com/search?media=ebook&country=us&limit=25&term=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
+      fetch('https://itunes.apple.com/search?media=audiobook&country=us&limit=20&term=' + encodeURIComponent(q), { signal }).then((r) => r.json()),
     ]);
     if (signal.aborted) return;
-    if (ol.status === 'rejected' && apple.status === 'rejected') throw ol.reason;
+    if ([ol, apple, audio].every((x) => x.status === 'rejected')) throw ol.reason;
 
     const fromOL = (ol.value?.docs || [])
       .filter((d) => d.author_name) // skips the many half-empty duplicates
@@ -194,17 +198,10 @@ async function runSearch(q) {
         cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null,
         ...seriesFrom(d),
       }));
-    const fromApple = (apple.value?.results || [])
-      .filter((r) => r.trackName && !/summary|study guide|workbook/i.test(r.trackName))
-      .map((r) => ({
-        id: 'apple-' + r.trackId,
-        title: r.trackName,
-        author: r.artistName,
-        year: r.releaseDate ? Number(r.releaseDate.slice(0, 4)) : null,
-        cover: r.artworkUrl100 ? r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/400x600bb.') : null,
-      }));
-    results = mergeResults(fromOL, fromApple);
-    $('search-note').textContent = results.length ? '' : 'No books found. Try other words, or add it by hand.';
+    const fromApple = (apple.value?.results || []).map((r) => appleBook(r.trackId, r.trackName, r));
+    const fromAudio = (audio.value?.results || []).map((r) => appleBook(r.collectionId, r.collectionName, r));
+    results = mergeResults(fromOL, ...[fromApple, fromAudio].map((list) => list.filter(Boolean)));
+    $('search-note').textContent = results.length ? '' : 'No books found. Try other words, or add it yourself below.';
     renderResults();
     fillMissingCovers(results);
   } catch (err) {
@@ -212,19 +209,65 @@ async function runSearch(q) {
   }
 }
 
+// An ISBN is 10 or 13 digits (the last of 10 can be X); dashes and spaces are allowed
+function asIsbn(q) {
+  const digits = q.replace(/[\s-]/g, '');
+  return /^(97[89])?\d{9}[\dX]$/i.test(digits) ? digits.toUpperCase() : null;
+}
+
+async function searchIsbn(isbn, signal) {
+  const [ol, apple] = await Promise.allSettled([
+    fetch(`https://openlibrary.org/search.json?q=isbn:${isbn}&fields=key,title,author_name,cover_i,first_publish_year,series_key,series_name,series_position`, { signal }).then((r) => r.json()),
+    fetch(`https://itunes.apple.com/lookup?isbn=${isbn}&country=us`, { signal }).then((r) => r.json()),
+  ]);
+  if (signal.aborted) return;
+  const fromOL = (ol.value?.docs || [])
+    .filter((d) => d.author_name && !/^untitled/i.test(d.title))
+    .map((d) => ({
+      id: d.key,
+      title: d.title,
+      author: d.author_name.slice(0, 2).join(', '),
+      year: d.first_publish_year || null,
+      // the cover of exactly this edition, or else the book's usual cover
+      cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : null,
+      ...seriesFrom(d),
+    }));
+  const fromApple = (apple.value?.results || []).map((r) => appleBook(r.trackId || r.collectionId, r.trackName || r.collectionName, r)).filter(Boolean);
+  results = mergeResults(fromOL, fromApple);
+  renderResults();
+  if (results.length) {
+    $('search-note').textContent = `Found by ISBN ${isbn}:`;
+    fillMissingCovers(results);
+  } else {
+    $('search-note').textContent = `No book found with ISBN ${isbn}. You can add it yourself:`;
+  }
+}
+
 // Mix both lists (one from each, in turn) and drop the same book showing up twice.
 // If Open Library has no cover but Apple has the same book, use Apple's cover.
+// Turn an Apple Books ebook or audiobook into a book, skipping study guides and translations
+function appleBook(id, title, r) {
+  if (!title || /summary|study guide|workbook|édition|edición|edizione|ausgabe|nederlandse|\bband \d|\btome \d/i.test(title)) return null;
+  return {
+    id: 'apple-' + id,
+    title: title.replace(/\s*\((unabridged|abridged)\)/i, '').trim(),
+    author: r.artistName,
+    year: r.releaseDate ? Number(r.releaseDate.slice(0, 4)) : null,
+    cover: r.artworkUrl100 ? r.artworkUrl100.replace(/\/\d+x\d+bb\./, '/400x600bb.') : null,
+  };
+}
+
 // Same book? Compares the main title (no subtitle) and the author's last name
 function matchKey(r) {
   return r.title.toLowerCase().replace(/^(the|a|an) /, '').split(/[:(\[]| - /)[0].replace(/[^a-z0-9]/g, '') + '|' +
     ((r.author || '').toLowerCase().split(',')[0].trim().split(/[\s.]+/).pop() || '');
 }
 
-function mergeResults(a, b) {
+function mergeResults(...lists) {
   const key = matchKey;
   const merged = new Map();
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    for (const r of [a[i], b[i]]) {
+  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) {
+    for (const r of lists.map((l) => l[i])) {
       if (!r) continue;
       const k = key(r);
       const seen = merged.get(k);
@@ -269,6 +312,8 @@ function addBook(info, open = true) {
 
 $('manual-btn').addEventListener('click', () => {
   $('manual-form').reset();
+  const searched = $('search-input').value.trim();
+  $('m-title').value = asIsbn(searched) ? '' : searched; // start with what you searched for (unless it was an ISBN)
   $('manual-sheet').showModal();
 });
 
@@ -533,7 +578,7 @@ async function openAuthor(name) {
 // Other people can share an author's name, so this filters out books that are clearly not theirs
 async function booksByAuthor(name, fromBook) {
   const norm = (x) => x.toLowerCase().replace(/[^a-z]/g, '');
-  const skip = /box ?set|bundle|collection|pack |books \d+-\d+|\/|contiene|summary|study guide/i;
+  const skip = /box ?set|bundle|collection|pack |books \d+-\d+|\/|contiene|summary|study guide|horoscope/i;
   const nonFiction = /religio|educat|health|self-improve|business|cook|professional|reference|science|history|biograph|tax|textbook/i;
 
   // Apple Books: find the author's page(s) (some have more than one), then all their books
