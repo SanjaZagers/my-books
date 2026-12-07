@@ -11,8 +11,7 @@ const TROPES = [
 ];
 const PAIRINGS = ['MF', 'MM', 'FF', 'MMM', 'MFM', 'MMF', 'FMF', 'FFM', 'MMMF', 'MMMM'];
 const QUEER = [
-  'Sapphic', 'Achillean', 'Queer romance', 'Bi rep', 'Trans rep', 'Nonbinary rep', 'Ace/aro rep',
-  'Bi awakening', 'Gay for you', 'Coming out', 'Polyamory', 'Reverse harem', 'Queerplatonic',
+  'Queer romance', 'Bi awakening', 'Gay for you', 'Coming out', 'Polyamory', 'Reverse harem',
 ];
 const $ = (id) => document.getElementById(id);
 
@@ -110,9 +109,9 @@ function renderShelf() {
   const readThisYear = books.filter((b) => b.shelf === 'read' && (b.finished || '').startsWith(thisYear)).length;
   $('shelf-note').textContent =
     list.length === 0 ? 'Nothing here yet. Tap "Add a book" to find one.'
-    : currentTrope ? `${list.length} ${list.length === 1 ? 'book' : 'books'} with ${currentTrope}`
-    : currentShelf === 'read' ? `${list.length} read in total, ${readThisYear} in ${thisYear}.`
-    : `${list.length} ${list.length === 1 ? 'book' : 'books'}`;
+      : currentTrope ? `${list.length} ${list.length === 1 ? 'book' : 'books'} with ${currentTrope}`
+        : currentShelf === 'read' ? `${list.length} read in total, ${readThisYear} in ${thisYear}.`
+          : `${list.length} ${list.length === 1 ? 'book' : 'books'}`;
 
   document.querySelectorAll('#shelf-tabs button').forEach((btn) => {
     const count = books.filter((b) => b.shelf === btn.dataset.shelf).length;
@@ -345,7 +344,7 @@ async function lookupIsbn(isbn) {
     if (d) return { title: d.title, author: d.author_name.slice(0, 2).join(', ') };
     const r = (apple.value?.results || [])[0];
     if (r) return { title: r.trackName || r.collectionName, author: r.artistName };
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -426,7 +425,7 @@ async function fillMissingCovers(list) {
 // Books saved without a cover get one try each
 async function fillSavedCovers() {
   for (const b of books.filter((b) => !b.cover && !b.coverTried)) {
-    b.cover = await findCover(b);
+    b.cover = (b.isbn && (await isbnCover(b.isbn))) || (await findCover(b));
     b.coverTried = true;
     save();
     renderShelf();
@@ -439,7 +438,7 @@ async function showCoverChoices() {
   $('d-cover-note').textContent = 'Looking for covers of this book…';
   $('d-cover-choices').innerHTML = '';
   let covers = [];
-  try { covers = await allCovers(b); } catch {}
+  try { covers = await allCovers(b); } catch { }
   if (openId !== b.id) return;
   covers = covers.filter((c) => c !== b.cover);
   if (!covers.length) {
@@ -550,7 +549,7 @@ async function renderSeries() {
   let list = [];
   if (b.seriesKey) {
     box.innerHTML = '<p class="note">Loading series…</p>';
-    try { list = await seriesBooks(b.seriesKey); } catch {}
+    try { list = await seriesBooks(b.seriesKey); } catch { }
     if (openId !== b.id) return;
     list = list.map((r) => ({ ...r, seriesName: b.seriesName }));
   } else if (b.seriesName) {
@@ -566,11 +565,11 @@ async function renderSeries() {
     <span class="label">Series: <b>${escapeHtml(b.seriesName)}</b>${b.seriesNo ? ' #' + escapeHtml(b.seriesNo) : ''}
       <button type="button" class="link" id="series-set">edit</button></span>
     <div class="series-row">${list.map((r) => {
-      const mine = mineOf(r);
-      const status = mine ? (mine.id === b.id ? 'This book' : '✓ ' + SHELVES[mine.shelf]) : '+ Want to read';
-      return `<button type="button" class="series-book ${mine ? 'mine' : ''}" data-id="${escapeHtml(r.id)}">
+    const mine = mineOf(r);
+    const status = mine ? (mine.id === b.id ? 'This book' : '✓ ' + SHELVES[mine.shelf]) : '+ Want to read';
+    return `<button type="button" class="series-book ${mine ? 'mine' : ''}" data-id="${escapeHtml(r.id)}">
         ${coverHtml(r)}<small>#${escapeHtml(r.seriesNo || '?')}</small><span>${status}</span></button>`;
-    }).join('')}</div>`;
+  }).join('')}</div>`;
   box.querySelectorAll('.series-book').forEach((btn) => btn.addEventListener('click', () => {
     const r = list.find((x) => x.id === btn.dataset.id);
     const mine = mineOf(r);
@@ -655,7 +654,7 @@ async function booksByAuthor(name, fromBook) {
         const i = (d.author_name || []).findIndex((a) => norm(a) === norm(name));
         if (i >= 0 && d.author_key?.[i]) { query = 'q=author_key:' + d.author_key[i]; break; }
       }
-    } catch {}
+    } catch { }
     const data = await (await fetch(`https://openlibrary.org/search.json?limit=100&fields=${fields}&${query}`)).json();
     return data.docs
       .filter((d) => (d.author_name || []).some((a) => norm(a) === norm(name)))
@@ -924,7 +923,7 @@ function renderStats() {
       <div class="stat-card">
         <h2>${STATS_VIEWS[statsView]} read in ${year}</h2>
         ${tagCounts.length ? tagCounts.map(([t, n]) => `<div class="avg-row"><span>${escapeHtml(t)}</span><b>${n} ${n === 1 ? 'book' : 'books'}</b></div>`).join('')
-          : '<p class="note" style="margin:0">Nothing yet. Add these tags to the books you finish this year.</p>'}
+        : '<p class="note" style="margin:0">Nothing yet. Add these tags to the books you finish this year.</p>'}
       </div>`;
     return;
   }
@@ -991,6 +990,87 @@ $('import-input').addEventListener('change', async (e) => {
   }
   e.target.value = '';
 });
+
+// ---------- Helpers ----------
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+renderShelf();
+fillSavedCovers();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+// ---------- Import from Goodreads ----------
+// Goodreads: My Books > Import and export > Export library. That gives a .csv file to pick here.
+
+$('goodreads-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const rows = parseCsv(await file.text());
+    const head = rows.shift();
+    const col = (name) => head.indexOf(name);
+    if (col('Title') < 0 || col('Exclusive Shelf') < 0) throw new Error();
+    const shelfOf = { read: 'read', 'currently-reading': 'reading', 'to-read': 'want' };
+    const date = (d) => (d ? d.replace(/\//g, '-') : null); // 2024/06/20 -> 2024-06-20
+    let added = 0, skipped = 0;
+    for (const r of rows) {
+      if (!r[col('Title')]) continue;
+      // "Icebreaker (Maple Hills, #1)" -> title Icebreaker, series Maple Hills #1
+      const m = r[col('Title')].match(/^(.*?)\s*\(([^()]*?),?\s*#([\d.]+)\)$/);
+      const book = withDefaults({
+        id: 'gr-' + r[col('Book Id')],
+        title: m ? m[1] : r[col('Title')],
+        author: r[col('Author')],
+        year: Number(r[col('Original Publication Year')] || r[col('Year Published')]) || null,
+        isbn: asIsbn((r[col('ISBN13')] || '').replace(/[="]/g, '')) || asIsbn((r[col('ISBN')] || '').replace(/[="]/g, '')),
+        cover: null,
+        shelf: shelfOf[r[col('Exclusive Shelf')]] || 'want',
+        rating: Number(r[col('My Rating')]) || 0,
+        review: (r[col('My Review')] || '').replace(/<br\s*\/?>/g, '\n'),
+        // your own Goodreads shelves (like "spicy" or "mm") become tags
+        tropes: (r[col('Bookshelves')] || '').split(',').map((t) => t.trim()).filter((t) => t && !shelfOf[t]),
+        added: date(r[col('Date Added')]) || new Date().toISOString(),
+        finished: shelfOf[r[col('Exclusive Shelf')]] === 'read' ? date(r[col('Date Read')]) || date(r[col('Date Added')]) : null,
+        ...(m ? { seriesName: m[2], seriesNo: m[3], seriesChecked: true } : {}),
+      });
+      if (books.some((b) => b.id === book.id || matchKey(b) === matchKey(book))) { skipped++; continue; }
+      books.push(book);
+      added++;
+    }
+    save();
+    renderShelf();
+    alert(`Imported ${added} books from Goodreads${skipped ? ` (${skipped} were already here)` : ''}. Covers will fill in over the next few minutes.`);
+    $('menu-sheet').close();
+    fillSavedCovers();
+  } catch {
+    alert("That doesn't look like a Goodreads export. On Goodreads go to My Books > Import and export > Export library.");
+  }
+});
+
+// Reads a CSV file into rows of cells (handles commas and quotes inside cells)
+function parseCsv(text) {
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
 
 // ---------- Helpers ----------
 
