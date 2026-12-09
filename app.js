@@ -77,11 +77,25 @@ function dateLine(b) {
   return '';
 }
 
+// How far you are in a book you're reading, in % (null when we can't tell)
+function percentRead(b) {
+  if (!b.progress) return null;
+  if (b.progressUnit === 'page') return b.pages ? Math.min(100, Math.round((b.progress / b.pages) * 100)) : null;
+  return Math.min(100, b.progress);
+}
+
+function progressHtml(b) {
+  const pct = percentRead(b);
+  const label = b.progressUnit === 'page' ? `Page ${b.progress}${b.pages ? ' of ' + b.pages : ''}` : `${b.progress}%`;
+  return `<span class="by" style="display:block">${label}</span>${pct !== null ? `<div class="bar small"><div style="width:${pct}%"></div></div>` : ''}`;
+}
+
 function bookInfoHtml(b) {
   return `<div class="info"><b>${escapeHtml(b.title)}</b>
     <span class="by">${b.author ? 'by ' + escapeHtml(b.author) : ''}${b.year ? ' · ' + b.year : ''}</span>
     ${b.seriesName ? `<span class="by" style="display:block">${escapeHtml(b.seriesName)}${b.seriesNo ? ' #' + escapeHtml(b.seriesNo) : ''}</span>` : ''}
     ${dateLine(b)}
+    ${b.shelf === 'reading' && b.progress ? progressHtml(b) : ''}
     <div class="icons">${b.shelf ? iconsHtml(b) : ''}</div>
     </div>`;
 }
@@ -770,6 +784,7 @@ function renderDetails() {
   setDatePicker('started', b.started);
   setDatePicker('finished', b.finished);
   $('d-finished-label').hidden = b.shelf !== 'read';
+  renderProgress();
   document.querySelectorAll('#d-scales .scale').forEach((row) => {
     const field = row.dataset.field;
     row.querySelector('div').innerHTML = [1, 2, 3, 4, 5]
@@ -818,6 +833,33 @@ $('d-shelves').addEventListener('click', (e) => {
   b.finished = shelf === 'read' ? b.finished || today() : null;
   save();
   renderDetails();
+});
+
+// ---------- How far you are (for books you're reading) ----------
+
+function renderProgress() {
+  const b = findBook(openId);
+  $('d-progress').hidden = b.shelf !== 'reading';
+  $('d-progress-at').value = b.progress || '';
+  $('d-progress-unit').value = b.progressUnit || '%';
+  $('d-pages').value = b.pages || '';
+  $('d-pages-wrap').hidden = $('d-progress-unit').value !== 'page';
+  $('d-progress-bar').style.width = (percentRead(b) || 0) + '%';
+}
+
+$('d-progress').addEventListener('change', (e) => {
+  const b = findBook(openId);
+  const unit = $('d-progress-unit').value;
+  b.pages = Number($('d-pages').value) || null;
+  let at = Math.max(0, Number($('d-progress-at').value) || 0);
+  // Switching between % and page: keep the same spot when we know the number of pages
+  if (e.target.id === 'd-progress-unit' && at && b.pages) {
+    at = unit === 'page' ? Math.round((at / 100) * b.pages) : Math.round((at / b.pages) * 100);
+  }
+  b.progress = at || null;
+  b.progressUnit = unit;
+  save();
+  renderProgress();
 });
 
 // ---------- Dates ----------
@@ -942,7 +984,7 @@ function goBackToPlace() {
 // ---------- Stats ----------
 
 let statsView = 'overview';
-const STATS_VIEWS = { overview: 'Overview', calendar: 'Calendar', pairing: 'Pairing', queer: 'Queer rep', tropes: 'Tropes' };
+const STATS_VIEWS = { overview: 'Overview', calendar: 'Calendar', tropes: 'Tropes' };
 
 function renderStats() {
   if (window.placeReady) remember();
@@ -950,7 +992,7 @@ function renderStats() {
   const read = books.filter((b) => b.shelf === 'read');
   const thisYear = read.filter((b) => (b.finished || '').startsWith(String(year)));
   const goal = Number(localStorage.getItem('goal') || 0);
-  const pct = goal ? Math.min(100, Math.round((thisYear.length / goal) * 100)) : 0;
+  const pct = goal ? Math.round((thisYear.length / goal) * 100) : 0; // can go past 100%
 
   // Books finished per month this year
   const months = Array(12).fill(0);
@@ -992,7 +1034,7 @@ function renderStats() {
     <div class="stat-card">
       <h2>${year} reading goal</h2>
       <div class="big">${thisYear.length}${goal ? `<small style="font-size:1rem;color:var(--muted)"> / ${goal} books</small>` : ''}</div>
-      ${goal ? `<div class="bar"><div style="width:${pct}%"></div></div><p class="note" style="margin:0">${pct}% done${pct >= 100 ? ' 🎉' : ''}</p>` : ''}
+      ${goal ? `<div class="bar"><div style="width:${Math.min(100, pct)}%"></div></div><p class="note" style="margin:0">${pct}% done${pct >= 100 ? ` 🎉 ${thisYear.length - goal ? `${thisYear.length - goal} over your goal` : 'Goal reached'}` : ''}</p>` : ''}
       <div class="goal-row" style="margin-top:10px">Goal: <input id="goal-input" type="number" min="0" value="${goal || ''}" placeholder="0"> books this year</div>
     </div>
     <div class="stat-card">
@@ -1155,6 +1197,7 @@ $('goodreads-input').addEventListener('change', async (e) => {
         cover: null,
         shelf: shelfOf[r[col('Exclusive Shelf')]] || 'want',
         rating: Number(r[col('My Rating')]) || 0,
+        pages: Number(r[col('Number of Pages')]) || null,
         review: (r[col('My Review')] || '').replace(/<br\s*\/?>/g, '\n'),
         // your own Goodreads shelves (like "spicy" or "mm") become tags
         tropes: (r[col('Bookshelves')] || '').split(',').map((t) => t.trim()).filter((t) => t && !shelfOf[t]),

@@ -79,6 +79,14 @@
         <label>Started<div class="date-pick" data-field="started"></div></label>
         <label id="d-finished-label">Finished<div class="date-pick" data-field="finished"></div></label>
       </div>
+      <div class="progress" id="d-progress">
+        <div class="progress-row">How far
+          <input id="d-progress-at" type="number" min="0" inputmode="numeric" placeholder="0">
+          <select id="d-progress-unit"><option value="%">%</option><option value="page">page</option></select>
+          <span id="d-pages-wrap">of <input id="d-pages" type="number" min="1" inputmode="numeric" placeholder="?"></span>
+        </div>
+        <div class="bar"><div id="d-progress-bar"></div></div>
+      </div>
       <div class="scales" id="d-scales">
         <div class="scale" data-field="rating"><span>Rating</span><div></div></div>
         <div class="scale" data-field="spice"><span>Spice</span><div></div></div>
