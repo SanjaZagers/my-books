@@ -1,5 +1,5 @@
 // Keeps the app working offline. Bump the version when you change a file.
-const CACHE = 'my-books-v27';
+const CACHE = 'my-books-v29';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icons/icon-192.png?v=2', 'icons/icon-512.png?v=2'];
 
 self.addEventListener('install', (e) => {

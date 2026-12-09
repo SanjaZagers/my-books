@@ -429,6 +429,7 @@ async function fillSavedCovers() {
     b.coverTried = true;
     save();
     renderShelf();
+    if (!$('stats-view').hidden) renderStats(); // so new covers show in the calendar too
   }
 }
 
@@ -889,7 +890,7 @@ $('tabbar').addEventListener('click', (e) => {
 // ---------- Stats ----------
 
 let statsView = 'overview';
-const STATS_VIEWS = { overview: 'Overview', pairing: 'Pairing', queer: 'Queer rep', tropes: 'Tropes' };
+const STATS_VIEWS = { overview: 'Overview', calendar: 'Calendar', pairing: 'Pairing', queer: 'Queer rep', tropes: 'Tropes' };
 
 function renderStats() {
   const year = new Date().getFullYear();
@@ -917,6 +918,11 @@ function renderStats() {
   const tagCounts = Object.entries(counts).filter(inView).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const switcher = `<nav class="chips stats-switch">${Object.entries(STATS_VIEWS)
     .map(([k, label]) => `<button data-view="${k}" class="${k === statsView ? 'active' : ''}">${label}</button>`).join('')}</nav>`;
+
+  if (statsView === 'calendar') {
+    $('stats-view').innerHTML = switcher + calendarHtml();
+    return;
+  }
 
   if (statsView !== 'overview') {
     $('stats-view').innerHTML = switcher + `
@@ -955,7 +961,73 @@ function renderStats() {
   });
 }
 
+// ---------- Calendar: one month, each book a bar from start to finish ----------
+
+let calMonth = today().slice(0, 7); // '2026-12'
+
+// '2026-03' (month only) counts as the 1st of that month
+const dayOf = (d) => new Date((d.length === 7 ? d + '-01' : d.slice(0, 10)) + 'T12:00');
+
+function calendarHtml() {
+  const first = new Date(calMonth + '-01T12:00');
+  const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const lead = (first.getDay() + 6) % 7; // Monday first
+  const dayNo = (date) => Math.round((date - first) / 864e5) + 1; // 1 = first of the month
+
+  // Books read or being read in this month, with their first and last day in it
+  const shown = [];
+  books.forEach((b) => {
+    if (b.shelf === 'want' || !(b.started || b.finished)) return;
+    let from = dayOf(b.started || b.finished);
+    let to = b.finished ? dayOf(b.finished) : b.shelf === 'reading' ? dayOf(today()) : from;
+    if (to < from) [from, to] = [to, from];
+    const a = Math.max(1, dayNo(from)), z = Math.min(days, dayNo(to));
+    if (a <= z) shown.push({ b, a, z, startsHere: dayNo(from) >= 1, endsHere: dayNo(to) <= days });
+  });
+  shown.sort((x, y) => x.a - y.a || y.z - x.z);
+
+  // One row per week. Each book gets a lane in the row, so bars never overlap.
+  let weeks = '';
+  for (let start = 1 - lead; start <= days; start += 7) {
+    const end = start + 6;
+    const cells = Array.from({ length: 7 }, (_, i) => start + i)
+      .map((d, i) => `<span class="cal-day ${d === dayNo(dayOf(today())) && calMonth === today().slice(0, 7) ? 'today' : ''}" style="grid-column:${i + 1}">${d >= 1 && d <= days ? d : ''}</span>`).join('');
+    const lanes = []; // last day used in each lane
+    const bars = shown.filter((s) => s.a <= end && s.z >= start).map((s) => {
+      const a = Math.max(s.a, start), z = Math.min(s.z, end);
+      let lane = lanes.findIndex((last) => last < a);
+      if (lane < 0) lane = lanes.length;
+      lanes[lane] = z;
+      const round = `${a === s.a && s.startsHere ? 'l' : ''}${z === s.z && s.endsHere ? 'r' : ''}`;
+      // The cover repeats along the bar, one per day; no cover = a pink bar with the title
+      const look = s.b.cover ? `background-image:url(&quot;${escapeHtml(s.b.cover)}&quot;)` : '';
+      return `<button type="button" class="cal-bar ${round} ${s.b.cover ? 'has-cover' : ''}" data-id="${escapeHtml(s.b.id)}" title="${escapeHtml(s.b.title)}"
+        style="grid-column:${a - start + 1} / ${z - start + 2};grid-row:${lane + 2};${look}">${s.b.cover ? '' : `<b>${escapeHtml(s.b.title)}</b>`}</button>`;
+    }).join('');
+    weeks += `<div class="cal-week">${cells}${bars}</div>`;
+  }
+
+  const n = shown.length;
+  const label = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  return `<div class="stat-card cal">
+      <div class="cal-head"><button type="button" class="cal-nav" data-step="-1" aria-label="Previous month">‹</button>
+        <h2>${label}</h2><button type="button" class="cal-nav" data-step="1" aria-label="Next month">›</button></div>
+      <div class="cal-names">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span>${d}</span>`).join('')}</div>
+      ${weeks}
+      <p class="note" style="margin:8px 0 0">${n ? `${n} ${n === 1 ? 'book' : 'books'} this month. Tap one to open it.` : 'No books with dates this month.'}</p>
+    </div>`;
+}
+
 $('stats-view').addEventListener('click', (e) => {
+  const nav = e.target.closest('.cal-nav');
+  if (nav) {
+    const d = new Date(calMonth + '-15T12:00');
+    d.setMonth(d.getMonth() + Number(nav.dataset.step));
+    calMonth = d.toISOString().slice(0, 7);
+    return renderStats();
+  }
+  const bar = e.target.closest('.cal-bar');
+  if (bar) return openBook(bar.dataset.id);
   const btn = e.target.closest('.stats-switch button');
   if (!btn) return;
   statsView = btn.dataset.view;
