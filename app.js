@@ -87,7 +87,14 @@ function bookInfoHtml(b) {
 }
 
 function renderShelf() {
-  const onShelf = books.filter((b) => b.shelf === currentShelf);
+  if (window.placeReady) remember();
+  // Typing in "Search my books" looks through all your shelves at once
+  const words = $('shelf-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const searching = words.length > 0;
+  const text = (b) => [b.title, b.author, b.seriesName, b.review, ...b.tropes].join(' ').toLowerCase();
+  const onShelf = searching
+    ? books.filter((b) => words.every((w) => text(b).includes(w)))
+    : books.filter((b) => b.shelf === currentShelf);
 
   // Trope filter: only the tropes used by books on this shelf
   const used = [...new Set(onShelf.flatMap((b) => b.tropes))].sort();
@@ -101,14 +108,31 @@ function renderShelf() {
 
   const list = onShelf
     .filter((b) => !currentTrope || b.tropes.includes(currentTrope))
-    .sort((a, b) => b.added.localeCompare(a.added));
+    .sort((a, b) => currentShelf === 'read' && !searching
+      ? (b.finished || '').localeCompare(a.finished || '') || b.added.localeCompare(a.added) // latest read on top
+      : b.added.localeCompare(a.added));
 
-  $('shelf-list').innerHTML = list.map((b) => `<li data-id="${b.id}">${coverHtml(b)}${bookInfoHtml(b)}</li>`).join('');
+  // On the Read shelf a month heading goes above each month's books and sticks while you scroll
+  let lastMonth = null;
+  $('shelf-list').innerHTML = list.map((b) => {
+    let head = '';
+    if (currentShelf === 'read' && !searching) {
+      const month = (b.finished || '').slice(0, 7);
+      if (month !== lastMonth) {
+        lastMonth = month;
+        const name = month ? new Date(month + '-15T12:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'No finish date';
+        head = `<li class="month-head">${name}</li>`;
+      }
+    }
+    const where = searching ? `<span class="on-shelf">${SHELVES[b.shelf]}</span>` : '';
+    return `${head}<li data-id="${b.id}">${coverHtml(b)}${bookInfoHtml(b)}${where}</li>`;
+  }).join('');
 
   const thisYear = new Date().getFullYear().toString();
   const readThisYear = books.filter((b) => b.shelf === 'read' && (b.finished || '').startsWith(thisYear)).length;
   $('shelf-note').textContent =
-    list.length === 0 ? 'Nothing here yet. Tap "Add a book" to find one.'
+    searching ? (list.length ? `${list.length} ${list.length === 1 ? 'book' : 'books'} found` : 'None of your books match.')
+    : list.length === 0 ? 'Nothing here yet. Tap "Add a book" to find one.'
       : currentTrope ? `${list.length} ${list.length === 1 ? 'book' : 'books'} with ${currentTrope}`
         : currentShelf === 'read' ? `${list.length} read in total, ${readThisYear} in ${thisYear}.`
           : `${list.length} ${list.length === 1 ? 'book' : 'books'}`;
@@ -116,7 +140,7 @@ function renderShelf() {
   document.querySelectorAll('#shelf-tabs button').forEach((btn) => {
     const count = books.filter((b) => b.shelf === btn.dataset.shelf).length;
     btn.innerHTML = `${SHELVES[btn.dataset.shelf]}<span class="count">${count}</span>`;
-    btn.classList.toggle('active', btn.dataset.shelf === currentShelf);
+    btn.classList.toggle('active', !searching && btn.dataset.shelf === currentShelf);
   });
 }
 
@@ -124,6 +148,7 @@ $('shelf-tabs').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
   currentShelf = btn.dataset.shelf;
+  $('shelf-search').value = ''; // tapping a shelf ends the search
   renderShelf();
 });
 
@@ -141,8 +166,10 @@ $('filter-btn').addEventListener('click', () => {
   renderShelf();
 });
 
+$('shelf-search').addEventListener('input', renderShelf);
+
 $('shelf-list').addEventListener('click', (e) => {
-  const li = e.target.closest('li');
+  const li = e.target.closest('li[data-id]');
   if (li) openBook(li.dataset.id);
 });
 
@@ -732,6 +759,7 @@ function openBook(id) {
   renderDetails();
   renderSeries();
   if (!$('book-sheet').open) $('book-sheet').showModal();
+  remember();
   $('book-sheet').scrollTop = 0;
 }
 
@@ -876,16 +904,40 @@ document.querySelectorAll('dialog').forEach((d) =>
 
 // ---------- Switching screens ----------
 
+function showView(view) {
+  $('shelf-view').hidden = view !== 'shelf';
+  $('add-view').hidden = view !== 'add';
+  $('stats-view').hidden = view !== 'stats';
+  if (view === 'stats') renderStats();
+  document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  remember();
+}
+
 $('tabbar').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
-  $('shelf-view').hidden = btn.dataset.view !== 'shelf';
-  $('add-view').hidden = btn.dataset.view !== 'add';
-  $('stats-view').hidden = btn.dataset.view !== 'stats';
-  if (btn.dataset.view === 'stats') renderStats();
-  document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('active', b === btn));
+  showView(btn.dataset.view);
   if (btn.dataset.view === 'add') $('search-input').focus();
 });
+
+// ---------- Stay on the same page after a refresh ----------
+
+function remember() {
+  const view = ['shelf', 'add', 'stats'].find((v) => !$(v + '-view').hidden);
+  const book = $('book-sheet').open ? openId : null;
+  localStorage.setItem('place', JSON.stringify({ view, shelf: currentShelf, statsView, calMonth, book }));
+}
+
+function goBackToPlace() {
+  let place = {};
+  try { place = JSON.parse(localStorage.getItem('place')) || {}; } catch { }
+  if (SHELVES[place.shelf]) currentShelf = place.shelf;
+  if (STATS_VIEWS[place.statsView]) statsView = place.statsView;
+  if (/^\d{4}-\d{2}$/.test(place.calMonth || '')) calMonth = place.calMonth;
+  renderShelf();
+  showView(['shelf', 'add', 'stats'].includes(place.view) ? place.view : 'shelf');
+  if (place.book && findBook(place.book)) openBook(place.book);
+}
 
 // ---------- Stats ----------
 
@@ -893,6 +945,7 @@ let statsView = 'overview';
 const STATS_VIEWS = { overview: 'Overview', calendar: 'Calendar', pairing: 'Pairing', queer: 'Queer rep', tropes: 'Tropes' };
 
 function renderStats() {
+  if (window.placeReady) remember();
   const year = new Date().getFullYear();
   const read = books.filter((b) => b.shelf === 'read');
   const thisYear = read.filter((b) => (b.finished || '').startsWith(String(year)));
@@ -1151,6 +1204,8 @@ function escapeHtml(s) {
 }
 
 renderShelf();
+goBackToPlace();
+window.placeReady = true;
 fillSavedCovers();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

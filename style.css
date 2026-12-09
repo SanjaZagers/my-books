@@ -198,3 +198,14 @@ label.link { color: var(--rose); text-decoration: underline; cursor: pointer; }
 .cal-bar.l { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
 .cal-bar.r { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
 .cal-bar.lr { border-radius: 6px; }
+
+/* Month headings on the Read shelf, they stay at the top while you scroll */
+.list li.month-head {
+  position: sticky; top: 0; z-index: 2; display: block; cursor: default; box-shadow: none;
+  background: var(--bg); border-radius: 0; padding: 10px 18px 6px; margin: 0 -16px -4px; box-shadow: 0 6px 8px -6px #d6698a33;
+  font-family: 'Fraunces', Georgia, serif; font-size: 1.05rem; color: var(--ink);
+}
+
+/* Search my books */
+#shelf-search { width: 100%; border: 1px solid var(--line); border-radius: 999px; padding: 10px 16px; font: inherit; background: var(--card); color: var(--ink); margin-bottom: 10px; }
+.list .on-shelf { align-self: center; margin-left: auto; font-size: .75rem; color: var(--rose); background: var(--blush); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
